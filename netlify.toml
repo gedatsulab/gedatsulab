@@ -1,5 +1,5 @@
 "$schema" = "https://open-api.netlify.com/netlify.schema.json"
 
 [build]
-  command = "rm -rf _site && mkdir -p _site/picsell _site/travel-calc && cp index.html _site/ && cp -r timer _site/ && (cd picsell && npm ci && npm run build && cp -r dist/* ../_site/picsell/) && (cd travel-calc && npm ci && npm run build && cp -r dist/* ../_site/travel-calc/)"
+  command = "rm -rf _site && mkdir -p _site/picsell _site/travel-calc _site/ggtask && cp index.html _site/ && cp -r timer _site/ && cp ggtask/index.html ggtask/style.css ggtask/app.js ggtask/manifest.json ggtask/sw.js _site/ggtask/ && cp -r ggtask/icons _site/ggtask/ && (cd picsell && npm ci && npm run build && cp -r dist/* ../_site/picsell/) && (cd travel-calc && npm ci && npm run build && cp -r dist/* ../_site/travel-calc/)"
   publish = "_site"
