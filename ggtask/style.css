@@ -30,6 +30,9 @@
 
 html,
 body {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: clip;
   margin: 0;
   padding: 0;
   background-color: var(--bg);
@@ -49,7 +52,9 @@ textarea {
 
 .app-shell {
   min-height: 100dvh;
+  width: 100%;
   max-width: 760px;
+  overflow-x: clip;
   margin: 0 auto;
   display: flex;
   flex-direction: column;
@@ -61,6 +66,8 @@ textarea {
   position: sticky;
   top: 0;
   z-index: 20;
+  width: 100%;
+  max-width: 100%;
   background-color: rgba(13, 16, 20, 0.96);
   backdrop-filter: blur(8px);
 }
@@ -115,12 +122,15 @@ textarea {
 
 .header-left {
   display: flex;
+  flex: 1 1 auto;
   align-items: center;
   gap: 10px;
   min-width: 0;
+  overflow: hidden;
 }
 
 .app-title {
+  flex: 0 0 auto;
   font-size: 1rem;
   font-weight: 600;
   letter-spacing: 0.02em;
@@ -131,12 +141,21 @@ textarea {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  overflow: hidden;
   font-size: 0.75rem;
   color: var(--text-muted);
   white-space: nowrap;
 }
 
+.sync-status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .status-dot {
+  flex: 0 0 auto;
   width: 7px;
   height: 7px;
   border-radius: 50%;
@@ -163,6 +182,7 @@ textarea {
 
 .header-actions {
   display: flex;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
 }
@@ -296,6 +316,11 @@ textarea {
   list-style: none;
   margin: 0;
   padding: 0;
+  max-width: 100%;
+}
+
+.task-item {
+  max-width: 100%;
 }
 
 .task-list {
@@ -318,6 +343,7 @@ textarea {
   display: flex;
   align-items: flex-start;
   gap: 10px;
+  max-width: 100%;
   padding: 10px 12px;
   border: 1px solid var(--border);
   border-radius: var(--radius);
@@ -358,12 +384,14 @@ textarea {
 .task-main {
   flex: 1;
   min-width: 0;
+  overflow: hidden;
   cursor: pointer;
 }
 
 .task-title {
   font-size: 0.96rem;
   color: var(--text);
+  overflow-wrap: anywhere;
   word-break: break-word;
 }
 
@@ -443,12 +471,13 @@ textarea {
 /* Fixed Bottom Dock (Quick Add Bar + Footer) */
 .bottom-dock {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   bottom: 0;
   z-index: 30;
   width: 100%;
   max-width: 760px;
+  margin: 0 auto;
   padding: 10px 12px calc(8px + env(safe-area-inset-bottom));
   background-color: rgba(20, 25, 32, 0.97);
   backdrop-filter: blur(10px);
@@ -497,19 +526,22 @@ textarea {
 
 .quick-row-main {
   display: flex;
+  width: 100%;
+  min-width: 0;
   gap: 8px;
 }
 
 .quick-title-input {
   flex: 1;
   min-width: 0;
+  max-width: 100%;
   height: 42px;
   padding: 0 12px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background-color: var(--bg);
   color: var(--text);
-  font-size: 0.95rem;
+  font-size: 16px;
 }
 
 .quick-title-input:focus,
@@ -542,16 +574,21 @@ textarea {
 
 .quick-row-pickers {
   display: grid;
-  grid-template-columns: 1fr 1.35fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.35fr);
   gap: 8px;
+  width: 100%;
+  min-width: 0;
 }
 
 .picker-pill {
   display: flex;
   align-items: center;
   gap: 6px;
+  width: 100%;
   min-width: 0;
-  height: 36px;
+  max-width: 100%;
+  overflow: hidden;
+  height: 40px;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: 8px;
@@ -573,13 +610,17 @@ textarea {
 }
 
 .picker-input {
-  flex: 1;
+  flex: 1 1 auto;
+  width: 100%;
   min-width: 0;
+  max-width: 100%;
   border: none;
   background: transparent;
   color: var(--text);
-  font-size: 0.8rem;
+  font-size: 16px;
   padding: 0;
+  -webkit-appearance: none;
+  appearance: none;
 }
 
 .picker-input:focus {
@@ -650,12 +691,16 @@ textarea {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-row {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .field-label {
@@ -675,11 +720,14 @@ textarea {
 .text-input,
 .textarea-input {
   width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 9px 11px;
   border: 1px solid var(--border);
   border-radius: 8px;
   background-color: var(--bg);
   color: var(--text);
+  font-size: 16px;
 }
 
 .textarea-input {
@@ -689,6 +737,13 @@ textarea {
 .input-with-clear {
   display: flex;
   gap: 8px;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.input-with-clear > .text-input {
+  flex: 1 1 auto;
+  min-width: 0;
 }
 
 .clear-btn,
@@ -780,14 +835,15 @@ textarea {
 /* Toast */
 .toast-container {
   position: fixed;
-  left: 50%;
-  transform: translateX(-50%);
+  left: 0;
+  right: 0;
   bottom: calc(144px + env(safe-area-inset-bottom));
   z-index: 60;
   display: flex;
   flex-direction: column;
   gap: 8px;
   width: min(92vw, 440px);
+  margin: 0 auto;
   pointer-events: none;
 }
 
@@ -818,7 +874,59 @@ textarea {
 }
 
 @media (max-width: 520px) {
+  .lang-bar {
+    padding: calc(6px + env(safe-area-inset-top)) 10px 2px;
+  }
+
+  .app-header {
+    padding: 6px 10px 8px;
+    gap: 6px;
+  }
+
+  .header-left {
+    gap: 6px;
+  }
+
+  .app-title {
+    font-size: 0.95rem;
+  }
+
+  .sync-status {
+    font-size: 0.7rem;
+    gap: 4px;
+  }
+
+  .header-actions {
+    gap: 5px;
+  }
+
+  .icon-btn {
+    min-width: 34px;
+    width: 34px;
+    height: 34px;
+    padding: 0;
+  }
+
+  .muse-btn {
+    height: 34px;
+    padding: 0 9px;
+    font-size: 0.78rem;
+    gap: 4px;
+  }
+
+  .list-tabs {
+    padding: 6px 10px;
+  }
+
+  .task-container {
+    padding: 10px 10px calc(210px + env(safe-area-inset-bottom));
+  }
+
   .quick-row-pickers {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .toast-container {
+    bottom: calc(190px + env(safe-area-inset-bottom));
   }
 }
