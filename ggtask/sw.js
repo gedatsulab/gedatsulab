@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ggtask-static-v3';
+const CACHE_NAME = 'ggtask-static-v4';
 const STATIC_ASSETS = [
   './',
   './index.html',

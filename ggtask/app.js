@@ -6,7 +6,8 @@
     apiToken: 'ggtask_api_token',
     museUrl: 'ggtask_muse_url',
     activeListId: 'ggtask_active_list_id',
-    lang: 'ggtask_lang'
+    lang: 'ggtask_lang',
+    snapshot: 'ggtask_snapshot_v1'
   };
 
   const DEFAULT_MUSE_URL = 'https://muse.ai/';
@@ -32,6 +33,7 @@
       listTabsAria: 'タスクリスト',
       untitledList: '無題リスト',
       emptyUnconfigured: '右上の歯車アイコンから GAS URL とシークレットトークンを設定してください。',
+      emptyLoading: '読み込み中...',
       emptyNoTasks: '未完了のタスクはありません。',
       subtaskIndicator: 'サブタスク追加先: {title}',
       cancelSubtaskAria: 'サブタスク追加を解除',
@@ -115,6 +117,7 @@
       listTabsAria: 'Task lists',
       untitledList: 'Untitled',
       emptyUnconfigured: 'Open Settings (gear icon) to enter your GAS URL and secret token.',
+      emptyLoading: 'Loading...',
       emptyNoTasks: 'No incomplete tasks.',
       subtaskIndicator: 'Subtask for: {title}',
       cancelSubtaskAria: 'Cancel subtask mode',
@@ -448,6 +451,66 @@
     return lines.join('\n');
   }
 
+  /**
+   * Build a serializable local snapshot object for instant startup & tab switching.
+   */
+  function buildSnapshot({ gasUrl, taskLists, activeListId, tasksByList, savedAt }) {
+    const cleanByList = {};
+    if (tasksByList && typeof tasksByList === 'object' && !Array.isArray(tasksByList)) {
+      for (const [k, v] of Object.entries(tasksByList)) {
+        if (Array.isArray(v)) {
+          cleanByList[k] = v;
+        }
+      }
+    }
+    return {
+      gasUrl: typeof gasUrl === 'string' ? gasUrl : '',
+      taskLists: Array.isArray(taskLists) ? taskLists : [],
+      activeListId: typeof activeListId === 'string' ? activeListId : '',
+      tasksByList: cleanByList,
+      savedAt: typeof savedAt === 'number' ? savedAt : Date.now()
+    };
+  }
+
+  /**
+   * Parse and validate a stored snapshot JSON string against the active gasUrl.
+   */
+  function parseSnapshot(rawJson, expectedGasUrl) {
+    if (!rawJson || typeof rawJson !== 'string' || !expectedGasUrl) {
+      return null;
+    }
+    try {
+      const parsed = JSON.parse(rawJson);
+      if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+        return null;
+      }
+      if (parsed.gasUrl !== expectedGasUrl) {
+        return null;
+      }
+      if (!Array.isArray(parsed.taskLists) || typeof parsed.activeListId !== 'string') {
+        return null;
+      }
+      if (!parsed.tasksByList || typeof parsed.tasksByList !== 'object' || Array.isArray(parsed.tasksByList)) {
+        return null;
+      }
+      const cleanByList = {};
+      for (const [k, v] of Object.entries(parsed.tasksByList)) {
+        if (Array.isArray(v)) {
+          cleanByList[k] = v;
+        }
+      }
+      return {
+        gasUrl: parsed.gasUrl,
+        taskLists: parsed.taskLists,
+        activeListId: parsed.activeListId,
+        tasksByList: cleanByList,
+        savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0
+      };
+    } catch (_) {
+      return null;
+    }
+  }
+
   // Export pure helpers when running under Node.js for unit tests
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
@@ -464,7 +527,9 @@
       buildTaskTree,
       formatDueBadgeText,
       formatRemindBadgeText,
-      generateMuseSyncPrompt
+      generateMuseSyncPrompt,
+      buildSnapshot,
+      parseSnapshot
     };
   }
 
@@ -481,10 +546,14 @@
     taskLists: [],
     activeListId: localStorage.getItem(STORAGE_KEYS.activeListId) || '',
     tasks: [],
+    tasksByList: {},
+    hasLoadedOnce: false,
     editingTaskId: null,
     subtaskParent: null, // { id, title }
     sessionChanges: [],
     inFlightRefresh: null,
+    inFlightListId: null,
+    refreshSeq: 0,
     lastRefreshAt: 0,
     lastSyncStatus: { mode: 'idle', key: 'statusDisconnected', params: {} },
     lastBanner: null // { messageKey, messageParams, isError, actionKey, onAction }
@@ -563,6 +632,63 @@
   function hasRequiredSettings() {
     const s = getSettings();
     return Boolean(s.gasUrl && s.apiToken);
+  }
+
+  function persistSnapshot() {
+    const s = getSettings();
+    if (!s.gasUrl) return;
+    try {
+      const snap = buildSnapshot({
+        gasUrl: s.gasUrl,
+        taskLists: state.taskLists,
+        activeListId: state.activeListId,
+        tasksByList: state.tasksByList
+      });
+      localStorage.setItem(STORAGE_KEYS.snapshot, JSON.stringify(snap));
+    } catch (_) {
+      // Ignore storage quota or serialization issues
+    }
+  }
+
+  function clearSnapshot() {
+    state.tasksByList = {};
+    try {
+      localStorage.removeItem(STORAGE_KEYS.snapshot);
+    } catch (_) {
+      // Ignore storage access errors
+    }
+  }
+
+  function hydrateFromSnapshot() {
+    const s = getSettings();
+    let raw = null;
+    try {
+      raw = localStorage.getItem(STORAGE_KEYS.snapshot);
+    } catch (_) {
+      return false;
+    }
+    const snap = parseSnapshot(raw, s.gasUrl);
+    if (!snap) {
+      return false;
+    }
+
+    const listIds = new Set(snap.taskLists.map((l) => l.id));
+    const savedActive = (localStorage.getItem(STORAGE_KEYS.activeListId) || '').trim();
+    let resolvedActive = '';
+    if (savedActive && (listIds.size === 0 || listIds.has(savedActive))) {
+      resolvedActive = savedActive;
+    } else if (snap.activeListId && (listIds.size === 0 || listIds.has(snap.activeListId))) {
+      resolvedActive = snap.activeListId;
+    } else if (snap.taskLists.length > 0) {
+      resolvedActive = snap.taskLists[0].id;
+    }
+
+    state.taskLists = snap.taskLists;
+    state.activeListId = resolvedActive;
+    state.tasksByList = snap.tasksByList;
+    state.tasks = Array.isArray(snap.tasksByList[resolvedActive]) ? snap.tasksByList[resolvedActive] : [];
+    state.hasLoadedOnce = true;
+    return true;
   }
 
   function renderSyncStatus() {
@@ -738,8 +864,9 @@
     }
   }
 
-  function renderTabs() {
+  function renderTabs({ scrollActiveIntoView = false } = {}) {
     els.listTabs.innerHTML = '';
+    let activeBtn = null;
     for (const list of state.taskLists) {
       const btn = document.createElement('button');
       btn.type = 'button';
@@ -752,11 +879,26 @@
         if (list.id === state.activeListId) return;
         state.activeListId = list.id;
         localStorage.setItem(STORAGE_KEYS.activeListId, list.id);
+        const cached = state.tasksByList[list.id];
+        if (Array.isArray(cached)) {
+          state.tasks = cached;
+          state.hasLoadedOnce = true;
+        } else {
+          state.tasks = [];
+          state.hasLoadedOnce = false;
+        }
         setSubtaskParent(null);
-        renderTabs();
-        refreshTasks({ silent: false });
+        renderTabs({ scrollActiveIntoView: true });
+        renderTasks();
+        refreshTasks({ silent: false, force: true });
       });
       els.listTabs.appendChild(btn);
+      if (isActive) {
+        activeBtn = btn;
+      }
+    }
+    if (scrollActiveIntoView && activeBtn && typeof activeBtn.scrollIntoView === 'function') {
+      activeBtn.scrollIntoView({ behavior: 'auto', inline: 'nearest', block: 'nearest' });
     }
   }
 
@@ -908,7 +1050,9 @@
 
     const tree = buildTaskTree(state.tasks);
     if (tree.length === 0) {
-      els.emptyStateText.textContent = t('emptyNoTasks');
+      els.emptyStateText.textContent = (!state.hasLoadedOnce && state.inFlightRefresh)
+        ? t('emptyLoading')
+        : t('emptyNoTasks');
       els.emptyState.hidden = false;
       return;
     }
@@ -937,67 +1081,125 @@
     els.btnClearQuickRemind.hidden = !els.quickRemind.value;
   }
 
-  async function refreshTasks({ silent = false } = {}) {
+  async function refreshTasks({ silent = false, force = false } = {}) {
     if (!hasRequiredSettings()) {
       setSyncStatus('idle', 'statusNotSet');
       renderTasks();
       return;
     }
 
-    if (state.inFlightRefresh) {
+    const targetListId = state.activeListId || '';
+    if (!force && state.inFlightRefresh && state.inFlightListId === targetListId) {
       return state.inFlightRefresh;
     }
 
-    if (silent && Date.now() - state.lastRefreshAt < 1200) {
+    if (silent && !force && Date.now() - state.lastRefreshAt < 1200) {
       return;
     }
 
+    const reqSeq = ++state.refreshSeq;
+    state.inFlightListId = targetListId;
     setSyncStatus('loading', 'statusSyncing');
+
     const run = (async () => {
       try {
-        const res = await callGasApi({
-          action: 'list',
-          listId: state.activeListId || undefined
-        });
-
-        state.taskLists = Array.isArray(res.taskLists) ? res.taskLists : [];
-        if (res.activeListId) {
-          state.activeListId = res.activeListId;
-          localStorage.setItem(STORAGE_KEYS.activeListId, res.activeListId);
+        let res;
+        try {
+          res = await callGasApi({
+            action: 'list',
+            listId: targetListId || undefined
+          });
+        } catch (firstErr) {
+          if (firstErr && firstErr.status !== 401 && targetListId) {
+            res = await callGasApi({ action: 'list' });
+          } else {
+            throw firstErr;
+          }
         }
-        state.tasks = Array.isArray(res.tasks) ? res.tasks : [];
+
+        const nextLists = Array.isArray(res.taskLists) ? res.taskLists : [];
+        const nextActiveId = res.activeListId || targetListId || (nextLists[0] ? nextLists[0].id : '');
+        const nextTasks = Array.isArray(res.tasks) ? res.tasks : [];
+
+        if (nextActiveId) {
+          state.tasksByList[nextActiveId] = nextTasks;
+        }
+
+        if (reqSeq !== state.refreshSeq) {
+          persistSnapshot();
+          return;
+        }
+
+        state.taskLists = nextLists;
+        if (nextActiveId) {
+          state.activeListId = nextActiveId;
+          localStorage.setItem(STORAGE_KEYS.activeListId, nextActiveId);
+        }
+        state.tasks = nextTasks;
+        state.hasLoadedOnce = true;
         state.lastRefreshAt = Date.now();
 
+        const validIds = new Set(nextLists.map((l) => l.id));
+        if (validIds.size > 0) {
+          for (const id of Object.keys(state.tasksByList)) {
+            if (!validIds.has(id)) {
+              delete state.tasksByList[id];
+            }
+          }
+        }
+        persistSnapshot();
+
         hideBanner();
-        renderTabs();
+        renderTabs({ scrollActiveIntoView: !silent });
         renderTasks();
         const hhmm = getNowJstString().slice(11);
         setSyncStatus('ok', 'statusSynced', { time: hhmm });
       } catch (err) {
+        if (reqSeq !== state.refreshSeq) {
+          return;
+        }
         setSyncStatus('error', 'statusSyncError');
         if (err && err.status === 401) {
+          clearSnapshot();
+          state.taskLists = [];
+          state.tasks = [];
+          state.hasLoadedOnce = false;
+          renderTabs();
+          renderTasks();
           showBanner('bannerAuthError', {
             isError: true,
             actionKey: 'openSettingsBtn',
             onAction: openSettingsModal
           });
         } else {
+          if (!state.hasLoadedOnce) {
+            renderTasks();
+          }
           showBanner('bannerFetchError', {
             messageParams: { error: err.message || t('commError') },
             isError: true,
             actionKey: 'retryBtn',
-            onAction: () => refreshTasks({ silent: false })
+            onAction: () => refreshTasks({ silent: false, force: true })
           });
         }
         if (!silent) {
           showToast(err.message || t('toastFetchFailed'), { isError: true });
         }
       } finally {
-        state.inFlightRefresh = null;
+        if (reqSeq === state.refreshSeq) {
+          state.inFlightRefresh = null;
+          state.inFlightListId = null;
+          if (!state.hasLoadedOnce) {
+            renderTasks();
+          }
+        }
       }
     })();
 
     state.inFlightRefresh = run;
+    if (!state.hasLoadedOnce) {
+      renderTasks();
+    }
     return run;
   }
 
@@ -1036,7 +1238,7 @@
       if (res && res.task) {
         recordSessionChange('actionCreate', res.task);
       }
-      await refreshTasks({ silent: false });
+      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastAddFailed', { error: err.message || 'Error' }), { isError: true });
     } finally {
@@ -1054,6 +1256,10 @@
       });
       recordSessionChange('actionComplete', task);
       state.tasks = state.tasks.filter((tItem) => tItem.id !== task.id);
+      if (state.activeListId) {
+        state.tasksByList[state.activeListId] = state.tasks;
+      }
+      persistSnapshot();
       renderTasks();
     } catch (err) {
       cardEl.classList.remove('is-completing');
@@ -1108,7 +1314,7 @@
         recordSessionChange('actionUpdate', res.task);
       }
       closeEditModal();
-      await refreshTasks({ silent: false });
+      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastSaveFailed', { error: err.message || 'Error' }), { isError: true });
     }
@@ -1132,8 +1338,14 @@
       if (task) {
         recordSessionChange('actionDelete', task);
       }
+      state.tasks = state.tasks.filter((tItem) => tItem.id !== taskId);
+      if (state.activeListId) {
+        state.tasksByList[state.activeListId] = state.tasks;
+      }
+      persistSnapshot();
       closeEditModal();
-      await refreshTasks({ silent: false });
+      renderTasks();
+      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastDeleteFailed', { error: err.message || 'Error' }), { isError: true });
     }
@@ -1175,11 +1387,20 @@
     }
 
     try {
+      const prevSettings = getSettings();
       setSyncStatus('loading', 'statusTesting');
       await callGasApi({ action: 'list' }, { gasUrl, apiToken, museUrl });
+      if (prevSettings.gasUrl !== gasUrl) {
+        clearSnapshot();
+        localStorage.removeItem(STORAGE_KEYS.activeListId);
+        state.activeListId = '';
+        state.taskLists = [];
+        state.tasks = [];
+        state.hasLoadedOnce = false;
+      }
       saveSettings({ gasUrl, apiToken, museUrl });
       closeSettingsModal();
-      await refreshTasks({ silent: false });
+      await refreshTasks({ silent: false, force: true });
       showToast(t('toastSettingsSaved'));
     } catch (err) {
       setSyncStatus('error', 'statusAuthError');
@@ -1257,7 +1478,7 @@
     els.btnLangJa.addEventListener('click', () => applyLanguage('ja'));
     els.btnLangEn.addEventListener('click', () => applyLanguage('en'));
 
-    els.btnRefresh.addEventListener('click', () => refreshTasks({ silent: false }));
+    els.btnRefresh.addEventListener('click', () => refreshTasks({ silent: false, force: true }));
     els.btnMuseSync.addEventListener('click', handleMuseSyncClick);
     els.btnSettings.addEventListener('click', openSettingsModal);
 
@@ -1334,7 +1555,12 @@
       renderTasks();
       openSettingsModal();
     } else {
-      refreshTasks({ silent: false });
+      const hydrated = hydrateFromSnapshot();
+      if (hydrated) {
+        renderTabs({ scrollActiveIntoView: true });
+        renderTasks();
+      }
+      refreshTasks({ silent: false, force: true });
     }
   }
 
