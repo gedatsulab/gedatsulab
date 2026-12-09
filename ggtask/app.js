@@ -5,12 +5,191 @@
     gasUrl: 'ggtask_gas_url',
     apiToken: 'ggtask_api_token',
     museUrl: 'ggtask_muse_url',
-    activeListId: 'ggtask_active_list_id'
+    activeListId: 'ggtask_active_list_id',
+    lang: 'ggtask_lang'
   };
 
   const DEFAULT_MUSE_URL = 'https://muse.ai/';
   const REMIND_LINE_REGEX = /^\[Remind:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\](?:\r?\n)?/;
   const REMIND_VALUE_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+
+  const I18N = {
+    ja: {
+      syncStatusTooltip: '同期待機',
+      statusDisconnected: '未接続',
+      statusNotSet: '未設定',
+      statusSyncing: '同期中...',
+      statusTesting: '接続確認中...',
+      statusSynced: '同期済 {time}',
+      statusSyncError: '同期エラー',
+      statusAuthError: '認証エラー',
+      refreshAria: '手動更新',
+      refreshTitle: 'タスクを再取得',
+      museBtnTitle: '同期指示をコピーしてMuseを開く',
+      museBtnLabel: 'Muse連携',
+      settingsAria: '設定',
+      settingsTitle: '接続設定',
+      listTabsAria: 'タスクリスト',
+      untitledList: '無題リスト',
+      emptyUnconfigured: '右上の歯車アイコンから GAS URL とシークレットトークンを設定してください。',
+      emptyNoTasks: '未完了のタスクはありません。',
+      subtaskIndicator: 'サブタスク追加先: {title}',
+      cancelSubtaskAria: 'サブタスク追加を解除',
+      quickTitlePlaceholder: 'タスクを追加...',
+      taskTitleLabel: 'タスク名',
+      addBtn: '追加',
+      dueShort: '期限',
+      remindShort: '通知',
+      dueDateAria: '期限（日付）',
+      clearDueAria: '期限をクリア',
+      remindDatetimeAria: '通知日時（JST）',
+      clearRemindAria: '通知日時をクリア',
+      completeTaskAria: '{title} を完了にする',
+      dueTooltip: '本来の期限: {date}',
+      remindTooltip: '通知日時 (JST): {datetime}',
+      addSubtask: 'サブタスクを追加',
+      editModalTitle: 'タスク編集',
+      closeAria: '閉じる',
+      dueFullLabel: '本来の期限 (Due)',
+      remindFullLabel: 'リマインド通知日時 (JST)',
+      clearBtn: 'クリア',
+      notesLabel: 'メモ（自由記述）',
+      notesPlaceholder: '詳細メモ（[Remind:] タグは自動管理されます）',
+      addSubtaskFromEdit: 'このタスクにサブタスクを追加',
+      deleteBtn: '削除',
+      cancelBtn: 'キャンセル',
+      saveBtn: '保存',
+      settingsModalTitle: '接続設定',
+      settingsHelpPrefix: '入力した GAS Web アプリ URL とトークンは、このブラウザの ',
+      settingsHelpSuffix: ' にのみ保存されます（ご自身の GAS デプロイ先へ接続します）。',
+      gasUrlLabel: 'GAS Web アプリ URL',
+      apiTokenLabel: 'API シークレットトークン',
+      museUrlLabel: 'Meta Muse URL',
+      showBtn: '表示',
+      hideBtn: '隠す',
+      saveSettingsBtn: '保存して接続確認',
+      bannerAuthError: '認証に失敗しました。設定画面でシークレットトークンを確認してください。',
+      openSettingsBtn: '設定を開く',
+      bannerFetchError: '取得に失敗しました: {error}',
+      retryBtn: '再試行',
+      commError: '通信エラー',
+      errMissingConfig: '接続設定が未入力です',
+      errHttp: 'HTTPエラー ({status})',
+      errApi: 'APIエラー',
+      toastFetchFailed: 'タスクの取得に失敗しました',
+      toastAddFailed: '追加に失敗しました: {error}',
+      toastCompleteFailed: '完了更新に失敗しました: {error}',
+      toastTitleRequired: 'タスク名を入力してください',
+      toastSaveFailed: '保存に失敗しました: {error}',
+      confirmDelete: '「{title}」を完全に削除しますか？',
+      defaultTaskLabel: 'このタスク',
+      toastDeleteFailed: '削除に失敗しました: {error}',
+      errGasHttps: 'GAS URL は https:// から始まる必要があります',
+      errInvalidUrl: 'URL の形式が正しくありません',
+      toastSettingsSaved: '設定を保存しました',
+      errTokenMismatch: 'トークンが一致しません (401 Unauthorized)',
+      errConnTestFailed: '接続テストに失敗しました: {error}',
+      toastCopyFailed: 'コピーに失敗しました（ブラウザ権限を確認してください）',
+      toastCopied: '同期指示をコピーしました',
+      openMuseLink: 'Museを開く',
+      actionCreate: '追加',
+      actionComplete: '完了',
+      actionUpdate: '更新',
+      actionDelete: '削除'
+    },
+    en: {
+      syncStatusTooltip: 'Sync status',
+      statusDisconnected: 'Disconnected',
+      statusNotSet: 'Not set',
+      statusSyncing: 'Syncing...',
+      statusTesting: 'Testing...',
+      statusSynced: 'Synced {time}',
+      statusSyncError: 'Sync error',
+      statusAuthError: 'Auth error',
+      refreshAria: 'Refresh',
+      refreshTitle: 'Reload tasks',
+      museBtnTitle: 'Copy sync prompt and open Muse',
+      museBtnLabel: 'Muse Sync',
+      settingsAria: 'Settings',
+      settingsTitle: 'Connection settings',
+      listTabsAria: 'Task lists',
+      untitledList: 'Untitled',
+      emptyUnconfigured: 'Open Settings (gear icon) to enter your GAS URL and secret token.',
+      emptyNoTasks: 'No incomplete tasks.',
+      subtaskIndicator: 'Subtask for: {title}',
+      cancelSubtaskAria: 'Cancel subtask mode',
+      quickTitlePlaceholder: 'Add a task...',
+      taskTitleLabel: 'Task title',
+      addBtn: 'Add',
+      dueShort: 'Due',
+      remindShort: 'Remind',
+      dueDateAria: 'Due date',
+      clearDueAria: 'Clear due date',
+      remindDatetimeAria: 'Remind date and time (JST)',
+      clearRemindAria: 'Clear remind datetime',
+      completeTaskAria: 'Complete {title}',
+      dueTooltip: 'Due date: {date}',
+      remindTooltip: 'Remind (JST): {datetime}',
+      addSubtask: 'Add subtask',
+      editModalTitle: 'Edit Task',
+      closeAria: 'Close',
+      dueFullLabel: 'Due Date',
+      remindFullLabel: 'Remind Date & Time (JST)',
+      clearBtn: 'Clear',
+      notesLabel: 'Notes',
+      notesPlaceholder: 'Free-form notes ([Remind:] tag is managed automatically)',
+      addSubtaskFromEdit: 'Add subtask to this task',
+      deleteBtn: 'Delete',
+      cancelBtn: 'Cancel',
+      saveBtn: 'Save',
+      settingsModalTitle: 'Connection Settings',
+      settingsHelpPrefix: 'Your GAS Web App URL and token are stored only in this browser\'s ',
+      settingsHelpSuffix: ' (connects directly to your own GAS deployment).',
+      gasUrlLabel: 'GAS Web App URL',
+      apiTokenLabel: 'API Secret Token',
+      museUrlLabel: 'Meta Muse URL',
+      showBtn: 'Show',
+      hideBtn: 'Hide',
+      saveSettingsBtn: 'Save & Test',
+      bannerAuthError: 'Authentication failed. Please check your secret token in Settings.',
+      openSettingsBtn: 'Open Settings',
+      bannerFetchError: 'Failed to fetch tasks: {error}',
+      retryBtn: 'Retry',
+      commError: 'Network error',
+      errMissingConfig: 'Connection settings are not configured',
+      errHttp: 'HTTP error ({status})',
+      errApi: 'API error',
+      toastFetchFailed: 'Failed to load tasks',
+      toastAddFailed: 'Failed to add task: {error}',
+      toastCompleteFailed: 'Failed to complete task: {error}',
+      toastTitleRequired: 'Please enter a task title',
+      toastSaveFailed: 'Failed to save: {error}',
+      confirmDelete: 'Permanently delete "{title}"?',
+      defaultTaskLabel: 'this task',
+      toastDeleteFailed: 'Failed to delete: {error}',
+      errGasHttps: 'GAS URL must start with https://',
+      errInvalidUrl: 'Invalid URL format',
+      toastSettingsSaved: 'Settings saved',
+      errTokenMismatch: 'Token mismatch (401 Unauthorized)',
+      errConnTestFailed: 'Connection test failed: {error}',
+      toastCopyFailed: 'Copy failed (please check browser clipboard permissions)',
+      toastCopied: 'Sync instructions copied',
+      openMuseLink: 'Open Muse',
+      actionCreate: 'Added',
+      actionComplete: 'Completed',
+      actionUpdate: 'Updated',
+      actionDelete: 'Deleted'
+    }
+  };
+
+  function translate(lang, key, params = {}) {
+    const dict = I18N[lang] || I18N.ja;
+    let str = dict[key] !== undefined ? dict[key] : (I18N.ja[key] || key);
+    for (const [k, v] of Object.entries(params)) {
+      str = str.replaceAll(`{${k}}`, String(v));
+    }
+    return str;
+  }
 
   /**
    * Parse Google Tasks notes into { remindAt, bodyNotes }.
@@ -185,11 +364,51 @@
   /**
    * Generate an immediate sync instruction prompt for Meta Muse.
    */
-  function generateMuseSyncPrompt({ listTitle, tasks, sessionChanges, nowJst }) {
+  function generateMuseSyncPrompt({ listTitle, tasks, sessionChanges, nowJst, lang = 'ja' }) {
     const list = Array.isArray(tasks) ? tasks : [];
     const remindTasks = list.filter((t) => Boolean(t.remindAt));
     const changes = Array.isArray(sessionChanges) ? sessionChanges : [];
     const timestamp = nowJst || getNowJstString();
+    const isEn = lang === 'en';
+
+    if (isEn) {
+      const lines = [
+        `To Meta Muse: Please inspect Google Tasks and synchronize reminders immediately (Run time: ${timestamp} JST).`,
+        '',
+        '[Important Rules]',
+        '1. Treat the Google Tasks connector as read-only. Never modify task titles, completion status, or notes ([Remind: ...] tags).',
+        '2. Manage Muse reminders idempotently using [TaskID: <id>] in the reminder title:',
+        '   - Incomplete task has [Remind: YYYY-MM-DD HH:mm] with no matching [TaskID: <id>] reminder -> Create reminder at the specified JST datetime',
+        '   - Matching [TaskID: <id>] reminder exists but datetime or title changed -> Update the existing reminder in place',
+        '   - Matching [TaskID: <id>] reminder exists for a completed, deleted, or untagged task -> Delete that reminder'
+      ];
+
+      if (listTitle) {
+        lines.push('', `[Target List] ${listTitle}`);
+      }
+
+      lines.push('', '[Incomplete Tasks with [Remind:] Tag]');
+      if (remindTasks.length === 0) {
+        lines.push('- (None)');
+      } else {
+        for (const task of remindTasks) {
+          const dueStr = extractDueDateStr(task.due);
+          const dueInfo = dueStr ? ` / Due: ${dueStr}` : '';
+          lines.push(`- [TaskID: ${task.id}] ${task.title} | Remind: ${task.remindAt} JST${dueInfo}`);
+        }
+      }
+
+      if (changes.length > 0) {
+        lines.push('', '[Recent Session Changes]');
+        for (const ch of changes.slice(-15)) {
+          const typeLabel = ch.typeKey ? translate('en', ch.typeKey) : (ch.type || 'Updated');
+          const detail = ch.remindAt ? `Remind: ${ch.remindAt}` : 'No remind / cleared';
+          lines.push(`- [${typeLabel}] [TaskID: ${ch.id}] ${ch.title} (${detail})`);
+        }
+      }
+
+      return lines.join('\n');
+    }
 
     const lines = [
       `Meta Muse へ：Google Tasks の最新状態を確認し、リマインダーを今すぐ同期してください（実行時刻: ${timestamp} JST）。`,
@@ -220,8 +439,9 @@
     if (changes.length > 0) {
       lines.push('', '【直近の操作履歴（同期確認対象）】');
       for (const ch of changes.slice(-15)) {
+        const typeLabel = ch.typeKey ? translate('ja', ch.typeKey) : (ch.type || '更新');
         const detail = ch.remindAt ? `Remind: ${ch.remindAt}` : 'Remindなし/解除';
-        lines.push(`- [${ch.type}] [TaskID: ${ch.id}] ${ch.title} (${detail})`);
+        lines.push(`- [${typeLabel}] [TaskID: ${ch.id}] ${ch.title} (${detail})`);
       }
     }
 
@@ -232,6 +452,8 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       DEFAULT_MUSE_URL,
+      I18N,
+      translate,
       parseTaskNotes,
       buildTaskNotes,
       toDatetimeLocalValue,
@@ -253,7 +475,9 @@
 
   // --- Browser Application Runtime ---
 
+  const savedLang = localStorage.getItem(STORAGE_KEYS.lang);
   const state = {
+    lang: savedLang === 'en' ? 'en' : 'ja',
     taskLists: [],
     activeListId: localStorage.getItem(STORAGE_KEYS.activeListId) || '',
     tasks: [],
@@ -261,10 +485,18 @@
     subtaskParent: null, // { id, title }
     sessionChanges: [],
     inFlightRefresh: null,
-    lastRefreshAt: 0
+    lastRefreshAt: 0,
+    lastSyncStatus: { mode: 'idle', key: 'statusDisconnected', params: {} },
+    lastBanner: null // { messageKey, messageParams, isError, actionKey, onAction }
   };
 
+  function t(key, params) {
+    return translate(state.lang, key, params);
+  }
+
   const els = {
+    btnLangJa: document.getElementById('btn-lang-ja'),
+    btnLangEn: document.getElementById('btn-lang-en'),
     syncStatus: document.getElementById('sync-status'),
     syncStatusText: document.getElementById('sync-status-text'),
     btnRefresh: document.getElementById('btn-refresh'),
@@ -300,6 +532,7 @@
     btnCancelEdit: document.getElementById('btn-cancel-edit'),
     settingsModal: document.getElementById('settings-modal'),
     settingsForm: document.getElementById('settings-form'),
+    settingsHelpText: document.getElementById('settings-help-text'),
     settingGasUrl: document.getElementById('setting-gas-url'),
     settingApiToken: document.getElementById('setting-api-token'),
     btnToggleToken: document.getElementById('btn-toggle-token'),
@@ -332,13 +565,19 @@
     return Boolean(s.gasUrl && s.apiToken);
   }
 
-  function setSyncStatus(mode, text) {
+  function renderSyncStatus() {
+    const { mode, key, params } = state.lastSyncStatus;
     els.syncStatus.classList.remove('is-ok', 'is-loading', 'is-error');
     if (mode === 'ok') els.syncStatus.classList.add('is-ok');
     if (mode === 'loading') els.syncStatus.classList.add('is-loading');
     if (mode === 'error') els.syncStatus.classList.add('is-error');
-    els.syncStatusText.textContent = text;
+    els.syncStatusText.textContent = t(key, params);
     els.btnRefresh.classList.toggle('is-spinning', mode === 'loading');
+  }
+
+  function setSyncStatus(mode, key, params = {}) {
+    state.lastSyncStatus = { mode, key, params };
+    renderSyncStatus();
   }
 
   function showToast(message, options = {}) {
@@ -365,27 +604,87 @@
     }, options.duration || 4200);
   }
 
-  function showBanner(message, { isError = false, actionLabel = '', onAction = null } = {}) {
+  function renderBanner() {
+    if (!state.lastBanner) {
+      els.bannerArea.hidden = true;
+      els.bannerArea.innerHTML = '';
+      return;
+    }
+    const { messageKey, messageParams, isError, actionKey, onAction } = state.lastBanner;
     els.bannerArea.innerHTML = '';
     els.bannerArea.className = 'banner-area' + (isError ? ' is-error' : '');
     const text = document.createElement('span');
-    text.textContent = message;
+    text.textContent = t(messageKey, messageParams);
     els.bannerArea.appendChild(text);
 
-    if (actionLabel && typeof onAction === 'function') {
+    if (actionKey && typeof onAction === 'function') {
       const btn = document.createElement('button');
       btn.type = 'button';
       btn.className = 'banner-btn';
-      btn.textContent = actionLabel;
+      btn.textContent = t(actionKey);
       btn.addEventListener('click', onAction);
       els.bannerArea.appendChild(btn);
     }
     els.bannerArea.hidden = false;
   }
 
+  function showBanner(messageKey, { messageParams = {}, isError = false, actionKey = '', onAction = null } = {}) {
+    state.lastBanner = { messageKey, messageParams, isError, actionKey, onAction };
+    renderBanner();
+  }
+
   function hideBanner() {
-    els.bannerArea.hidden = true;
-    els.bannerArea.innerHTML = '';
+    state.lastBanner = null;
+    renderBanner();
+  }
+
+  function renderSettingsHelp() {
+    els.settingsHelpText.innerHTML = '';
+    const prefix = document.createTextNode(t('settingsHelpPrefix'));
+    const code = document.createElement('code');
+    code.textContent = 'localStorage';
+    const suffix = document.createTextNode(t('settingsHelpSuffix'));
+    els.settingsHelpText.append(prefix, code, suffix);
+  }
+
+  function updateTokenToggleLabel() {
+    const isHidden = els.settingApiToken.type === 'password';
+    els.btnToggleToken.textContent = t(isHidden ? 'showBtn' : 'hideBtn');
+  }
+
+  function applyLanguage(lang) {
+    state.lang = lang === 'en' ? 'en' : 'ja';
+    localStorage.setItem(STORAGE_KEYS.lang, state.lang);
+    document.documentElement.lang = state.lang;
+
+    const isJa = state.lang === 'ja';
+    els.btnLangJa.classList.toggle('is-active', isJa);
+    els.btnLangJa.setAttribute('aria-pressed', isJa ? 'true' : 'false');
+    els.btnLangEn.classList.toggle('is-active', !isJa);
+    els.btnLangEn.setAttribute('aria-pressed', !isJa ? 'true' : 'false');
+
+    for (const el of document.querySelectorAll('[data-i18n]')) {
+      el.textContent = t(el.dataset.i18n);
+    }
+    for (const el of document.querySelectorAll('[data-i18n-placeholder]')) {
+      el.placeholder = t(el.dataset.i18nPlaceholder);
+    }
+    for (const el of document.querySelectorAll('[data-i18n-aria-label]')) {
+      el.setAttribute('aria-label', t(el.dataset.i18nAriaLabel));
+    }
+    for (const el of document.querySelectorAll('[data-i18n-title]')) {
+      el.title = t(el.dataset.i18nTitle);
+    }
+
+    renderSettingsHelp();
+    updateTokenToggleLabel();
+    if (state.subtaskParent) {
+      els.subtaskIndicatorText.textContent = t('subtaskIndicator', { title: state.subtaskParent.title });
+    }
+    renderSyncStatus();
+    renderBanner();
+    renderTabs();
+    renderTasks();
   }
 
   /**
@@ -394,7 +693,7 @@
   async function callGasApi(payload, overrideSettings = null) {
     const settings = overrideSettings || getSettings();
     if (!settings.gasUrl || !settings.apiToken) {
-      const err = new Error('接続設定が未入力です');
+      const err = new Error(t('errMissingConfig'));
       err.status = 401;
       throw err;
     }
@@ -412,24 +711,24 @@
     });
 
     if (!res.ok) {
-      const err = new Error(`HTTPエラー (${res.status})`);
+      const err = new Error(t('errHttp', { status: res.status }));
       err.status = res.status;
       throw err;
     }
 
     const data = await res.json();
     if (!data || !data.ok) {
-      const err = new Error((data && data.error) || 'APIエラー');
+      const err = new Error((data && data.error) || t('errApi'));
       err.status = (data && data.status) || 500;
       throw err;
     }
     return data;
   }
 
-  function recordSessionChange(type, task) {
+  function recordSessionChange(typeKey, task) {
     if (!task || !task.id) return;
     state.sessionChanges.push({
-      type,
+      typeKey,
       id: task.id,
       title: task.title || '',
       remindAt: task.remindAt || null
@@ -448,7 +747,7 @@
       const isActive = list.id === state.activeListId;
       btn.className = 'list-tab' + (isActive ? ' is-active' : '');
       btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
-      btn.textContent = list.title || '無題リスト';
+      btn.textContent = list.title || t('untitledList');
       btn.addEventListener('click', () => {
         if (list.id === state.activeListId) return;
         state.activeListId = list.id;
@@ -515,7 +814,7 @@
     const checkBtn = document.createElement('button');
     checkBtn.type = 'button';
     checkBtn.className = 'task-check-btn';
-    checkBtn.setAttribute('aria-label', `${node.title} を完了にする`);
+    checkBtn.setAttribute('aria-label', t('completeTaskAria', { title: node.title }));
     checkBtn.appendChild(createSvgIcon('check'));
     checkBtn.addEventListener('click', () => handleCompleteTask(node, card));
 
@@ -538,10 +837,10 @@
         const dueBadge = document.createElement('span');
         const isOverdueOrToday = dueStr <= todayJst;
         dueBadge.className = 'badge badge-due' + (isOverdueOrToday ? ' is-overdue' : '');
-        dueBadge.title = `本来の期限: ${dueStr}`;
+        dueBadge.title = t('dueTooltip', { date: dueStr });
         dueBadge.appendChild(createSvgIcon('calendar'));
         const span = document.createElement('span');
-        span.textContent = `期限 ${formatDueBadgeText(dueStr)}`;
+        span.textContent = `${t('dueShort')} ${formatDueBadgeText(dueStr)}`;
         dueBadge.appendChild(span);
         metaEl.appendChild(dueBadge);
       }
@@ -549,10 +848,10 @@
       if (node.remindAt) {
         const remindBadge = document.createElement('span');
         remindBadge.className = 'badge badge-remind';
-        remindBadge.title = `通知日時 (JST): ${node.remindAt}`;
+        remindBadge.title = t('remindTooltip', { datetime: node.remindAt });
         remindBadge.appendChild(createSvgIcon('bell'));
         const span = document.createElement('span');
-        span.textContent = `通知 ${formatRemindBadgeText(node.remindAt)}`;
+        span.textContent = `${t('remindShort')} ${formatRemindBadgeText(node.remindAt)}`;
         remindBadge.appendChild(span);
         metaEl.appendChild(remindBadge);
       }
@@ -573,8 +872,9 @@
       const subBtn = document.createElement('button');
       subBtn.type = 'button';
       subBtn.className = 'task-sub-btn';
-      subBtn.title = 'サブタスクを追加';
-      subBtn.textContent = '+子';
+      subBtn.title = t('addSubtask');
+      subBtn.setAttribute('aria-label', t('addSubtask'));
+      subBtn.textContent = '+';
       subBtn.addEventListener('click', (e) => {
         e.stopPropagation();
         setSubtaskParent({ id: node.id, title: node.title });
@@ -601,14 +901,14 @@
     els.taskList.innerHTML = '';
 
     if (!hasRequiredSettings()) {
-      els.emptyStateText.textContent = '右上の歯車アイコンから GAS URL とシークレットトークンを設定してください。';
+      els.emptyStateText.textContent = t('emptyUnconfigured');
       els.emptyState.hidden = false;
       return;
     }
 
     const tree = buildTaskTree(state.tasks);
     if (tree.length === 0) {
-      els.emptyStateText.textContent = '未完了のタスクはありません。';
+      els.emptyStateText.textContent = t('emptyNoTasks');
       els.emptyState.hidden = false;
       return;
     }
@@ -625,7 +925,7 @@
   function setSubtaskParent(parentObj) {
     state.subtaskParent = parentObj;
     if (parentObj) {
-      els.subtaskIndicatorText.textContent = `サブタスク追加先: ${parentObj.title}`;
+      els.subtaskIndicatorText.textContent = t('subtaskIndicator', { title: parentObj.title });
       els.subtaskIndicator.hidden = false;
     } else {
       els.subtaskIndicator.hidden = true;
@@ -639,7 +939,7 @@
 
   async function refreshTasks({ silent = false } = {}) {
     if (!hasRequiredSettings()) {
-      setSyncStatus('idle', '未設定');
+      setSyncStatus('idle', 'statusNotSet');
       renderTasks();
       return;
     }
@@ -652,7 +952,7 @@
       return;
     }
 
-    setSyncStatus('loading', '同期中...');
+    setSyncStatus('loading', 'statusSyncing');
     const run = (async () => {
       try {
         const res = await callGasApi({
@@ -672,24 +972,25 @@
         renderTabs();
         renderTasks();
         const hhmm = getNowJstString().slice(11);
-        setSyncStatus('ok', `同期済 ${hhmm}`);
+        setSyncStatus('ok', 'statusSynced', { time: hhmm });
       } catch (err) {
-        setSyncStatus('error', '同期エラー');
+        setSyncStatus('error', 'statusSyncError');
         if (err && err.status === 401) {
-          showBanner('認証に失敗しました。設定画面でシークレットトークンを確認してください。', {
+          showBanner('bannerAuthError', {
             isError: true,
-            actionLabel: '設定を開く',
+            actionKey: 'openSettingsBtn',
             onAction: openSettingsModal
           });
         } else {
-          showBanner(`取得に失敗しました: ${err.message || '通信エラー'}`, {
+          showBanner('bannerFetchError', {
+            messageParams: { error: err.message || t('commError') },
             isError: true,
-            actionLabel: '再試行',
+            actionKey: 'retryBtn',
             onAction: () => refreshTasks({ silent: false })
           });
         }
         if (!silent) {
-          showToast(err.message || 'タスクの取得に失敗しました', { isError: true });
+          showToast(err.message || t('toastFetchFailed'), { isError: true });
         }
       } finally {
         state.inFlightRefresh = null;
@@ -733,11 +1034,11 @@
       setSubtaskParent(null);
 
       if (res && res.task) {
-        recordSessionChange('追加', res.task);
+        recordSessionChange('actionCreate', res.task);
       }
       await refreshTasks({ silent: false });
     } catch (err) {
-      showToast(`追加に失敗しました: ${err.message || 'エラー'}`, { isError: true });
+      showToast(t('toastAddFailed', { error: err.message || 'Error' }), { isError: true });
     } finally {
       els.btnQuickAdd.disabled = false;
     }
@@ -751,17 +1052,17 @@
         listId: state.activeListId || '@default',
         taskId: task.id
       });
-      recordSessionChange('完了', task);
-      state.tasks = state.tasks.filter((t) => t.id !== task.id);
+      recordSessionChange('actionComplete', task);
+      state.tasks = state.tasks.filter((tItem) => tItem.id !== task.id);
       renderTasks();
     } catch (err) {
       cardEl.classList.remove('is-completing');
-      showToast(`完了更新に失敗しました: ${err.message || 'エラー'}`, { isError: true });
+      showToast(t('toastCompleteFailed', { error: err.message || 'Error' }), { isError: true });
     }
   }
 
   function openEditModal(taskId) {
-    const task = state.tasks.find((t) => t.id === taskId);
+    const task = state.tasks.find((tItem) => tItem.id === taskId);
     if (!task) return;
 
     state.editingTaskId = task.id;
@@ -785,7 +1086,7 @@
     const taskId = state.editingTaskId;
     const title = els.editTitle.value.trim();
     if (!title) {
-      showToast('タスク名を入力してください', { isError: true });
+      showToast(t('toastTitleRequired'), { isError: true });
       return;
     }
 
@@ -804,20 +1105,20 @@
         notes
       });
       if (res && res.task) {
-        recordSessionChange('更新', res.task);
+        recordSessionChange('actionUpdate', res.task);
       }
       closeEditModal();
       await refreshTasks({ silent: false });
     } catch (err) {
-      showToast(`保存に失敗しました: ${err.message || 'エラー'}`, { isError: true });
+      showToast(t('toastSaveFailed', { error: err.message || 'Error' }), { isError: true });
     }
   }
 
   async function handleDeleteTask() {
     if (!state.editingTaskId) return;
-    const task = state.tasks.find((t) => t.id === state.editingTaskId);
-    const label = task ? task.title : 'このタスク';
-    if (!window.confirm(`「${label}」を完全に削除しますか？`)) {
+    const task = state.tasks.find((tItem) => tItem.id === state.editingTaskId);
+    const label = task ? task.title : t('defaultTaskLabel');
+    if (!window.confirm(t('confirmDelete', { title: label }))) {
       return;
     }
 
@@ -829,12 +1130,12 @@
         taskId
       });
       if (task) {
-        recordSessionChange('削除', task);
+        recordSessionChange('actionDelete', task);
       }
       closeEditModal();
       await refreshTasks({ silent: false });
     } catch (err) {
-      showToast(`削除に失敗しました: ${err.message || 'エラー'}`, { isError: true });
+      showToast(t('toastDeleteFailed', { error: err.message || 'Error' }), { isError: true });
     }
   }
 
@@ -844,7 +1145,7 @@
     els.settingApiToken.value = s.apiToken;
     els.settingMuseUrl.value = s.museUrl;
     els.settingApiToken.type = 'password';
-    els.btnToggleToken.textContent = '表示';
+    updateTokenToggleLabel();
     els.settingsError.hidden = true;
     els.settingsModal.hidden = false;
   }
@@ -864,27 +1165,27 @@
     try {
       const parsedUrl = new URL(gasUrl);
       if (parsedUrl.protocol !== 'https:') {
-        throw new Error('GAS URL は https:// から始まる必要があります');
+        throw new Error(t('errGasHttps'));
       }
       new URL(museUrl);
     } catch (err) {
-      els.settingsError.textContent = err.message || 'URL の形式が正しくありません';
+      els.settingsError.textContent = err.message || t('errInvalidUrl');
       els.settingsError.hidden = false;
       return;
     }
 
     try {
-      setSyncStatus('loading', '接続確認中...');
+      setSyncStatus('loading', 'statusTesting');
       await callGasApi({ action: 'list' }, { gasUrl, apiToken, museUrl });
       saveSettings({ gasUrl, apiToken, museUrl });
       closeSettingsModal();
       await refreshTasks({ silent: false });
-      showToast('設定を保存しました');
+      showToast(t('toastSettingsSaved'));
     } catch (err) {
-      setSyncStatus('error', '認証エラー');
+      setSyncStatus('error', 'statusAuthError');
       els.settingsError.textContent = err.status === 401
-        ? 'トークンが一致しません (401 Unauthorized)'
-        : `接続テストに失敗しました: ${err.message || 'エラー'}`;
+        ? t('errTokenMismatch')
+        : t('errConnTestFailed', { error: err.message || 'Error' });
       els.settingsError.hidden = false;
     }
   }
@@ -913,7 +1214,8 @@
     const promptText = generateMuseSyncPrompt({
       listTitle: activeList ? activeList.title : '',
       tasks: state.tasks,
-      sessionChanges: state.sessionChanges
+      sessionChanges: state.sessionChanges,
+      lang: state.lang
     });
 
     // Open Muse synchronously in click handler to avoid iOS Safari popup blocking
@@ -921,16 +1223,16 @@
 
     const finishToast = (copied) => {
       if (!copied) {
-        showToast('コピーに失敗しました（ブラウザ権限を確認してください）', {
+        showToast(t('toastCopyFailed'), {
           isError: true,
           linkUrl: !openedWin ? settings.museUrl : '',
-          linkLabel: !openedWin ? 'Museを開く' : ''
+          linkLabel: !openedWin ? t('openMuseLink') : ''
         });
         return;
       }
-      showToast('同期指示をコピーしました', {
+      showToast(t('toastCopied'), {
         linkUrl: !openedWin ? settings.museUrl : '',
-        linkLabel: !openedWin ? 'Museを開く' : ''
+        linkLabel: !openedWin ? t('openMuseLink') : ''
       });
     };
 
@@ -952,6 +1254,9 @@
   }
 
   function bindEvents() {
+    els.btnLangJa.addEventListener('click', () => applyLanguage('ja'));
+    els.btnLangEn.addEventListener('click', () => applyLanguage('en'));
+
     els.btnRefresh.addEventListener('click', () => refreshTasks({ silent: false }));
     els.btnMuseSync.addEventListener('click', handleMuseSyncClick);
     els.btnSettings.addEventListener('click', openSettingsModal);
@@ -980,7 +1285,7 @@
     els.btnClearEditDue.addEventListener('click', () => { els.editDue.value = ''; });
     els.btnClearEditRemind.addEventListener('click', () => { els.editRemind.value = ''; });
     els.btnAddSubtaskFromEdit.addEventListener('click', () => {
-      const task = state.tasks.find((t) => t.id === state.editingTaskId);
+      const task = state.tasks.find((tItem) => tItem.id === state.editingTaskId);
       closeEditModal();
       if (task) {
         setSubtaskParent({ id: task.id, title: task.title });
@@ -994,7 +1299,7 @@
     els.btnToggleToken.addEventListener('click', () => {
       const hidden = els.settingApiToken.type === 'password';
       els.settingApiToken.type = hidden ? 'text' : 'password';
-      els.btnToggleToken.textContent = hidden ? '隠す' : '表示';
+      updateTokenToggleLabel();
     });
 
     // Backdrop clicks close modals
@@ -1021,10 +1326,11 @@
   function init() {
     registerServiceWorker();
     bindEvents();
+    applyLanguage(state.lang);
     syncQuickPickerClearButtons();
 
     if (!hasRequiredSettings()) {
-      setSyncStatus('idle', '未設定');
+      setSyncStatus('idle', 'statusNotSet');
       renderTasks();
       openSettingsModal();
     } else {
