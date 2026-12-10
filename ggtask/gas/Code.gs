@@ -508,7 +508,7 @@ function doPost(e) {
 }
 
 /**
- * Core request router for all 5 actions: list, create, update, complete, delete.
+ * Core request router for all 6 actions: list, create, update, complete, delete, move.
  */
 function handleRequest(req) {
   if (!req || typeof req !== 'object') {
@@ -668,6 +668,26 @@ function handleRequest(req) {
           ok: true,
           status: 200,
           taskId: deleteId
+        };
+      }
+
+      case 'move': {
+        var moveId = req.taskId ? String(req.taskId).trim() : '';
+        if (!moveId) {
+          throw createHttpError(400, 'taskId is required');
+        }
+        var moveOpts = {};
+        if (req.parent && String(req.parent).trim() !== '') {
+          moveOpts.parent = String(req.parent).trim();
+        }
+        if (req.previous && String(req.previous).trim() !== '') {
+          moveOpts.previous = String(req.previous).trim();
+        }
+        var moved = Tasks.Tasks.move(listId, moveId, moveOpts);
+        return {
+          ok: true,
+          status: 200,
+          task: formatTask(moved)
         };
       }
 

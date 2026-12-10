@@ -11,6 +11,8 @@
   };
 
   const DEFAULT_MUSE_URL = 'https://muse.ai/';
+  const TAB_SYNC_TTL_MS = 60 * 1000;
+  const VISIBILITY_SYNC_MIN_GAP_MS = 15 * 1000;
   const REMIND_LINE_REGEX = /^\[Remind:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\](?:\r?\n)?/;
   const REMIND_VALUE_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
   const REPEAT_LINE_REGEX = /^\[Repeat:\s*([^\]]+)\](?:\r?\n)?/;
@@ -131,7 +133,13 @@
       weekdayLongSU: '日曜日',
       repeatTooltip: '繰り返し: {spec}',
       toastSelectWeekday: '毎週の繰り返しには曜日を1つ以上選択してください',
-      toastNextRepeatCreated: '次回の繰り返しタスクを作成しました: {title}'
+      toastNextRepeatCreated: '次回の繰り返しタスクを作成しました: {title}',
+      dragHandleAria: 'ドラッグして並び替え',
+      toastMoveFailed: '並び替えの保存に失敗しました: {error}',
+      museSetupTitle: 'Muse 初期設定（初回のみ）',
+      museSetupDesc: 'GGTask を使い始める最初に 1 回だけ実行し、Google Tasks コネクタ接続と [Remind:] ルールを Muse に記憶させます。',
+      museSetupBtn: 'Muse初期設定をコピーして開く',
+      toastMuseSetupCopied: 'Muse初期設定の指示をコピーしました'
     },
     en: {
       syncStatusTooltip: 'Sync status',
@@ -246,7 +254,13 @@
       weekdayLongSU: 'Sunday',
       repeatTooltip: 'Repeat: {spec}',
       toastSelectWeekday: 'Select at least one weekday for weekly repeat',
-      toastNextRepeatCreated: 'Created next recurring task: {title}'
+      toastNextRepeatCreated: 'Created next recurring task: {title}',
+      dragHandleAria: 'Drag to reorder',
+      toastMoveFailed: 'Failed to save new order: {error}',
+      museSetupTitle: 'Muse Initial Setup (One-time)',
+      museSetupDesc: 'Run once on first setup to teach Muse your Google Tasks connector & [Remind:] sync rules.',
+      museSetupBtn: 'Copy Setup Prompt & Open Muse',
+      toastMuseSetupCopied: 'Muse setup instructions copied'
     }
   };
 
@@ -559,96 +573,139 @@
   }
 
   /**
-   * Generate an immediate sync instruction prompt for Meta Muse.
+   * Decide whether switching to a list tab should trigger a background sync.
    */
-  function generateMuseSyncPrompt({ listTitle, tasks, sessionChanges, nowJst, lang = 'ja' }) {
+  function shouldSyncOnTabSwitch({ hasCachedTasks, lastFetchedAt, now = Date.now(), ttlMs = TAB_SYNC_TTL_MS }) {
+    if (!hasCachedTasks || !lastFetchedAt) {
+      return true;
+    }
+    return (now - lastFetchedAt) >= ttlMs;
+  }
+
+  /**
+   * Decide whether returning to the app/tab should trigger a background sync.
+   */
+  function shouldSyncOnVisibilityReturn({ lastFetchedAt, now = Date.now(), minGapMs = VISIBILITY_SYNC_MIN_GAP_MS }) {
+    if (!lastFetchedAt) {
+      return true;
+    }
+    return (now - lastFetchedAt) >= minGapMs;
+  }
+
+  /**
+   * Apply a new sibling order locally (for optimistic reorder & fallback reconciliation).
+   */
+  function applyLocalReorder(tasks, parentId, orderedSiblingIds) {
     const list = Array.isArray(tasks) ? tasks : [];
-    const remindTasks = list.filter((t) => Boolean(t.remindAt));
-    const changes = Array.isArray(sessionChanges) ? sessionChanges : [];
-    const timestamp = nowJst || getNowJstString();
-    const isEn = lang === 'en';
+    const targetParent = parentId || null;
+    const orderIndex = new Map();
+    if (Array.isArray(orderedSiblingIds)) {
+      orderedSiblingIds.forEach((id, idx) => {
+        orderIndex.set(id, String(idx + 1).padStart(20, '0'));
+      });
+    }
+    return list.map((tItem) => {
+      if ((tItem.parent || null) === targetParent && orderIndex.has(tItem.id)) {
+        return { ...tItem, position: orderIndex.get(tItem.id) };
+      }
+      return tItem;
+    });
+  }
 
-    if (isEn) {
-      const lines = [
-        `To Meta Muse: Please inspect Google Tasks and synchronize reminders immediately (Run time: ${timestamp} JST).`,
+  /**
+   * Merge the moved task returned by Google Tasks and preserve the user's dropped order.
+   */
+  function reconcileMovedTaskOrder(tasks, parentId, orderedSiblingIds, movedTaskFromServer) {
+    const list = Array.isArray(tasks) ? tasks : [];
+    const targetParent = parentId || null;
+    const merged = movedTaskFromServer && movedTaskFromServer.id
+      ? list.map((tItem) => (tItem.id === movedTaskFromServer.id ? movedTaskFromServer : tItem))
+      : list.slice();
+
+    const siblings = merged
+      .filter((tItem) => (tItem.parent || null) === targetParent)
+      .sort(comparePositions)
+      .map((tItem) => tItem.id);
+
+    const matchesExpected =
+      Array.isArray(orderedSiblingIds) &&
+      siblings.length === orderedSiblingIds.length &&
+      siblings.every((id, idx) => id === orderedSiblingIds[idx]);
+
+    if (matchesExpected) {
+      return merged;
+    }
+    return applyLocalReorder(merged, targetParent, orderedSiblingIds);
+  }
+
+  /**
+   * Generate one-time onboarding prompt teaching Meta Muse how to sync GGTask.
+   */
+  function generateMuseSetupPrompt({ lang = 'ja' } = {}) {
+    if (lang === 'en') {
+      return [
+        'To Meta Muse: Please learn and remember the following permanent rules for syncing my Google Tasks.',
+        'From now on, whenever I say "sync Google Tasks" or send a manual sync request, follow this exact procedure:',
         '',
-        '[Important Rules]',
-        '1. Treat the Google Tasks connector as read-only. Never modify task titles, completion status, or notes ([Remind: ...] tags).',
-        '2. Manage Muse reminders idempotently using [TaskID: <id>] in the reminder title:',
-        '   - Incomplete task has [Remind: YYYY-MM-DD HH:mm] with no matching [TaskID: <id>] reminder -> Create reminder at the specified JST datetime',
-        '   - Matching [TaskID: <id>] reminder exists but datetime or title changed -> Update the existing reminder in place',
-        '   - Matching [TaskID: <id>] reminder exists for a completed, deleted, or untagged task -> Delete that reminder'
-      ];
-
-      if (listTitle) {
-        lines.push('', `[Target List] ${listTitle}`);
-      }
-
-      lines.push('', '[Incomplete Tasks with [Remind:] Tag]');
-      if (remindTasks.length === 0) {
-        lines.push('- (None)');
-      } else {
-        for (const task of remindTasks) {
-          const dueStr = extractDueDateStr(task.due);
-          const dueInfo = dueStr ? ` / Due: ${dueStr}` : '';
-          lines.push(`- [TaskID: ${task.id}] ${task.title} | Remind: ${task.remindAt} JST${dueInfo}`);
-        }
-      }
-
-      if (changes.length > 0) {
-        lines.push('', '[Recent Session Changes]');
-        for (const ch of changes.slice(-15)) {
-          const typeLabel = ch.typeKey ? translate('en', ch.typeKey) : (ch.type || 'Updated');
-          const detail = ch.remindAt ? `Remind: ${ch.remindAt}` : 'No remind / cleared';
-          lines.push(`- [${typeLabel}] [TaskID: ${ch.id}] ${ch.title} (${detail})`);
-        }
-      }
-
-      return lines.join('\n');
+        '[1. Connection & Read-Only Rules]',
+        '- Connect via the Google Tasks MCP connector (do NOT use Google Calendar integration).',
+        '- Treat Google Tasks as strictly read-only. Never complete, delete, or edit task titles, due dates, or notes.',
+        '- Google Tasks notes only use the single tag format [Remind: YYYY-MM-DD HH:mm] (24h JST) on line 1. Never add or expect any other status tags.',
+        '',
+        '[2. Idempotent Reminder Sync via [TaskID: <id>]]',
+        '- Fetch all incomplete tasks across all Google Tasks lists.',
+        '- Include [TaskID: <id>] in every Muse reminder title you create to link it uniquely to Google Tasks `id`.',
+        '- Incomplete task has [Remind: YYYY-MM-DD HH:mm] and no matching [TaskID: <id>] reminder -> Create a Muse reminder for that JST datetime.',
+        '- Matching [TaskID: <id>] reminder exists, but datetime or title changed -> Update that existing reminder in place.',
+        '- Matching [TaskID: <id>] reminder exists, but the task is completed/deleted or [Remind:] was removed -> Delete that Muse reminder.',
+        '- If datetime and title already match -> Do nothing.',
+        '',
+        '[3. Due-Today Notifications]',
+        '- Notify me of incomplete tasks whose `due` date (in JST) is today (or overdue), avoiding duplicate same-day notifications if nothing changed.',
+        '',
+        'Please confirm you have connected to Google Tasks and remembered these rules.'
+      ].join('\n');
     }
 
-    const lines = [
-      `Meta Muse へ：Google Tasks の最新状態を確認し、リマインダーを今すぐ同期してください（実行時刻: ${timestamp} JST）。`,
+    return [
+      'Meta Muse へ：今後の Google Tasks 同期のため、以下の基本ルールを記憶してください。',
+      '今後私が手動同期の指示を送ったときは、毎回この手順どおりに実行してください。',
       '',
-      '【重要ルール】',
-      '1. Google Tasks コネクタは読み取り専用として使用し、Google Tasks のタスク本文や notes（[Remind: ...] タグ等）は絶対に書き換えないでください。',
-      '2. Muse 側のリマインダーはタイトルに [TaskID: <id>] を含めて管理し、以下の突合を冪等に実行してください：',
-      '   - [Remind: YYYY-MM-DD HH:mm] を持つ未完了タスクで対応リマインダーがない → 指定日時（JST）で新規作成',
-      '   - 対応リマインダーがあるが日時またはタイトルが変わっている → 最新値で上書き更新',
-      '   - 完了・削除済み、または [Remind:] が解除されたタスクに対応する [TaskID: ...] リマインダーが残っている → 削除'
-    ];
+      '【1. 接続と読み取り専用ルール】',
+      '- Google Tasks MCP コネクタで接続して使用してください（Google Calendar 連携は使用しません）。',
+      '- Google Tasks に対しては完全に「読み取り専用」として振る舞い、タスクの完了・削除・title や due や notes の書き換えは絶対に行わないでください。',
+      '- Google Tasks の notes 欄では 1 行目の `[Remind: YYYY-MM-DD HH:mm]`（24時間表記・JST）のみを使用します。それ以外の状態遷移タグを付けたり期待したりしないでください。',
+      '',
+      '【2. [TaskID: <id>] による冪等リマインダー同期】',
+      '- 全タスクリストから未完了タスク（完了・削除・非表示を除く）を取得してください。',
+      '- Muse 側のリマインダータイトルには必ず `[TaskID: <id>]` を含め、Google Tasks の不変 ID と一意に紐付けてください。',
+      '- 未完了タスクに `[Remind: YYYY-MM-DD HH:mm]` があり対応する `[TaskID: <id>]` リマインダーがない → 指定日時（JST）で新規作成。',
+      '- 対応する `[TaskID: <id>]` リマインダーがあるが日時またはタイトルが変わっている → 最新値で上書き更新。',
+      '- Muse 側に `[TaskID: <id>]` リマインダーが残っているが、タスクが完了・削除済みまたは `[Remind:]` が解除されている → そのリマインダーを削除。',
+      '- 一致していれば何もしない（冪等性維持）。',
+      '',
+      '【3. 本日期限（due）タスクの通知】',
+      '- `due`（本来の締切日・JST 換算）が本日、または期限切れの未完了タスクがあれば通知してください（同日内の内容変化なし時の重複通知は控えること）。',
+      '',
+      '上記ルールを記憶し、Google Tasks コネクタが使える状態か確認して返答してください。'
+    ].join('\n');
+  }
 
-    if (listTitle) {
-      lines.push('', `【対象リスト】${listTitle}`);
+  /**
+   * Generate a super-simple manual sync prompt for daily Meta Muse usage.
+   */
+  function generateMuseSyncPrompt({ nowJst, lang = 'ja' } = {}) {
+    const timestamp = nowJst || getNowJstString();
+    if (lang === 'en') {
+      return `Please check Google Tasks now and manually sync my Muse reminders following the Google Tasks sync rules you remembered (Run time: ${timestamp} JST).`;
     }
-
-    lines.push('', '【現在 [Remind:] が設定されている未完了タスク】');
-    if (remindTasks.length === 0) {
-      lines.push('- （なし）');
-    } else {
-      for (const task of remindTasks) {
-        const dueStr = extractDueDateStr(task.due);
-        const dueInfo = dueStr ? ` / 期限: ${dueStr}` : '';
-        lines.push(`- [TaskID: ${task.id}] ${task.title} | Remind: ${task.remindAt} JST${dueInfo}`);
-      }
-    }
-
-    if (changes.length > 0) {
-      lines.push('', '【直近の操作履歴（同期確認対象）】');
-      for (const ch of changes.slice(-15)) {
-        const typeLabel = ch.typeKey ? translate('ja', ch.typeKey) : (ch.type || '更新');
-        const detail = ch.remindAt ? `Remind: ${ch.remindAt}` : 'Remindなし/解除';
-        lines.push(`- [${typeLabel}] [TaskID: ${ch.id}] ${ch.title} (${detail})`);
-      }
-    }
-
-    return lines.join('\n');
+    return `記憶している Google Tasks 同期ルールに従って、今すぐ Google Tasks を確認し、Muse のリマインダーを手動同期してください（実行時刻: ${timestamp} JST）。`;
   }
 
   /**
    * Build a serializable local snapshot object for instant startup & tab switching.
    */
-  function buildSnapshot({ gasUrl, taskLists, activeListId, tasksByList, savedAt }) {
+  function buildSnapshot({ gasUrl, taskLists, activeListId, tasksByList, fetchedAtByList, savedAt }) {
     const cleanByList = {};
     if (tasksByList && typeof tasksByList === 'object' && !Array.isArray(tasksByList)) {
       for (const [k, v] of Object.entries(tasksByList)) {
@@ -657,11 +714,20 @@
         }
       }
     }
+    const cleanFetchedAt = {};
+    if (fetchedAtByList && typeof fetchedAtByList === 'object' && !Array.isArray(fetchedAtByList)) {
+      for (const [k, v] of Object.entries(fetchedAtByList)) {
+        if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+          cleanFetchedAt[k] = v;
+        }
+      }
+    }
     return {
       gasUrl: typeof gasUrl === 'string' ? gasUrl : '',
       taskLists: Array.isArray(taskLists) ? taskLists : [],
       activeListId: typeof activeListId === 'string' ? activeListId : '',
       tasksByList: cleanByList,
+      fetchedAtByList: cleanFetchedAt,
       savedAt: typeof savedAt === 'number' ? savedAt : Date.now()
     };
   }
@@ -693,11 +759,20 @@
           cleanByList[k] = v;
         }
       }
+      const cleanFetchedAt = {};
+      if (parsed.fetchedAtByList && typeof parsed.fetchedAtByList === 'object' && !Array.isArray(parsed.fetchedAtByList)) {
+        for (const [k, v] of Object.entries(parsed.fetchedAtByList)) {
+          if (typeof v === 'number' && Number.isFinite(v) && v > 0) {
+            cleanFetchedAt[k] = v;
+          }
+        }
+      }
       return {
         gasUrl: parsed.gasUrl,
         taskLists: parsed.taskLists,
         activeListId: parsed.activeListId,
         tasksByList: cleanByList,
+        fetchedAtByList: cleanFetchedAt,
         savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : 0
       };
     } catch (_) {
@@ -709,6 +784,8 @@
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       DEFAULT_MUSE_URL,
+      TAB_SYNC_TTL_MS,
+      VISIBILITY_SYNC_MIN_GAP_MS,
       I18N,
       translate,
       parseTaskNotes,
@@ -723,6 +800,11 @@
       formatRemindBadgeText,
       formatRepeatBadgeText,
       normalizeRepeatSpec,
+      shouldSyncOnTabSwitch,
+      shouldSyncOnVisibilityReturn,
+      applyLocalReorder,
+      reconcileMovedTaskOrder,
+      generateMuseSetupPrompt,
       generateMuseSyncPrompt,
       buildSnapshot,
       parseSnapshot
@@ -743,6 +825,7 @@
     activeListId: localStorage.getItem(STORAGE_KEYS.activeListId) || '',
     tasks: [],
     tasksByList: {},
+    fetchedAtByList: {},
     hasLoadedOnce: false,
     modalMode: 'edit',
     editingTaskId: null,
@@ -809,6 +892,7 @@
     settingApiToken: document.getElementById('setting-api-token'),
     btnToggleToken: document.getElementById('btn-toggle-token'),
     settingMuseUrl: document.getElementById('setting-muse-url'),
+    btnMuseSetup: document.getElementById('btn-muse-setup'),
     settingsError: document.getElementById('settings-error'),
     btnCloseSettings: document.getElementById('btn-close-settings'),
     btnCancelSettings: document.getElementById('btn-cancel-settings'),
@@ -845,7 +929,8 @@
         gasUrl: s.gasUrl,
         taskLists: state.taskLists,
         activeListId: state.activeListId,
-        tasksByList: state.tasksByList
+        tasksByList: state.tasksByList,
+        fetchedAtByList: state.fetchedAtByList
       });
       localStorage.setItem(STORAGE_KEYS.snapshot, JSON.stringify(snap));
     } catch (_) {
@@ -855,6 +940,7 @@
 
   function clearSnapshot() {
     state.tasksByList = {};
+    state.fetchedAtByList = {};
     try {
       localStorage.removeItem(STORAGE_KEYS.snapshot);
     } catch (_) {
@@ -889,6 +975,7 @@
     state.taskLists = snap.taskLists;
     state.activeListId = resolvedActive;
     state.tasksByList = snap.tasksByList;
+    state.fetchedAtByList = snap.fetchedAtByList || {};
     state.tasks = Array.isArray(snap.tasksByList[resolvedActive]) ? snap.tasksByList[resolvedActive] : [];
     state.hasLoadedOnce = true;
     return true;
@@ -1251,7 +1338,8 @@
         state.activeListId = list.id;
         localStorage.setItem(STORAGE_KEYS.activeListId, list.id);
         const cached = state.tasksByList[list.id];
-        if (Array.isArray(cached)) {
+        const hasCached = Array.isArray(cached);
+        if (hasCached) {
           state.tasks = cached;
           state.hasLoadedOnce = true;
         } else {
@@ -1261,7 +1349,14 @@
         setSubtaskParent(null);
         renderTabs({ scrollActiveIntoView: true });
         renderTasks();
-        refreshTasks({ silent: false, force: true });
+
+        const lastFetched = state.fetchedAtByList[list.id] || 0;
+        if (shouldSyncOnTabSwitch({ hasCachedTasks: hasCached, lastFetchedAt: lastFetched })) {
+          refreshTasks({ silent: hasCached, force: true });
+        } else {
+          const hhmm = getNowJstString(new Date(lastFetched)).slice(11);
+          setSyncStatus('ok', 'statusSynced', { time: hhmm });
+        }
       });
       els.listTabs.appendChild(btn);
       if (isActive) {
@@ -1316,6 +1411,21 @@
       const p4 = document.createElementNS(svgNS, 'path');
       p4.setAttribute('d', 'M21 13v2a4 4 0 0 1-4 4H3');
       svg.append(p1, p2, p3, p4);
+    } else if (type === 'grip') {
+      const coords = [
+        [9, 5], [15, 5],
+        [9, 12], [15, 12],
+        [9, 19], [15, 19]
+      ];
+      for (const [cx, cy] of coords) {
+        const dot = document.createElementNS(svgNS, 'circle');
+        dot.setAttribute('cx', String(cx));
+        dot.setAttribute('cy', String(cy));
+        dot.setAttribute('r', '1.4');
+        dot.setAttribute('fill', 'currentColor');
+        dot.setAttribute('stroke', 'none');
+        svg.appendChild(dot);
+      }
     } else if (type === 'check') {
       svg.setAttribute('width', '14');
       svg.setAttribute('height', '14');
@@ -1326,9 +1436,141 @@
     return svg;
   }
 
+  function startTaskDrag(startEvent, li, handleBtn) {
+    if (startEvent.button !== 0 && startEvent.pointerType === 'mouse') {
+      return;
+    }
+    const containerUl = li.parentElement;
+    if (!containerUl) return;
+
+    const initialSiblings = Array.from(containerUl.children).filter((el) => el.classList.contains('task-item'));
+    if (initialSiblings.length <= 1) {
+      return;
+    }
+
+    startEvent.preventDefault();
+    const pointerId = startEvent.pointerId;
+    const taskId = li.dataset.taskId;
+    const parentId = li.dataset.parentId || null;
+    const initialOrder = initialSiblings.map((el) => el.dataset.taskId);
+
+    li.classList.add('is-dragging');
+    document.body.classList.add('is-reordering');
+
+    let finished = false;
+
+    function maybeAutoScroll(clientY) {
+      const topThreshold = 90;
+      const bottomThreshold = window.innerHeight - 90;
+      if (clientY < topThreshold) {
+        window.scrollBy(0, -10);
+      } else if (clientY > bottomThreshold) {
+        window.scrollBy(0, 10);
+      }
+    }
+
+    function onPointerMove(e) {
+      if (e.pointerId !== pointerId) return;
+      e.preventDefault();
+      maybeAutoScroll(e.clientY);
+
+      const siblings = Array.from(containerUl.children).filter((el) => el.classList.contains('task-item') && el !== li);
+      let insertBeforeEl = null;
+      for (const sib of siblings) {
+        const rect = sib.getBoundingClientRect();
+        const midY = rect.top + rect.height / 2;
+        if (e.clientY < midY) {
+          insertBeforeEl = sib;
+          break;
+        }
+      }
+      if (insertBeforeEl) {
+        if (li.nextElementSibling !== insertBeforeEl) {
+          containerUl.insertBefore(li, insertBeforeEl);
+        }
+      } else if (containerUl.lastElementChild !== li) {
+        containerUl.appendChild(li);
+      }
+    }
+
+    function cleanup() {
+      li.classList.remove('is-dragging');
+      document.body.classList.remove('is-reordering');
+      window.removeEventListener('pointermove', onPointerMove);
+      window.removeEventListener('pointerup', onPointerUp);
+      window.removeEventListener('pointercancel', onPointerCancel);
+      if (typeof handleBtn.releasePointerCapture === 'function') {
+        try { handleBtn.releasePointerCapture(pointerId); } catch (_) { /* ignore */ }
+      }
+    }
+
+    async function onPointerUp(e) {
+      if (e.pointerId !== pointerId || finished) return;
+      finished = true;
+      cleanup();
+
+      const finalSiblings = Array.from(containerUl.children).filter((el) => el.classList.contains('task-item'));
+      const newOrder = finalSiblings.map((el) => el.dataset.taskId);
+      const changed = newOrder.length === initialOrder.length && newOrder.some((id, idx) => id !== initialOrder[idx]);
+      if (!changed) {
+        return;
+      }
+
+      const newIndex = newOrder.indexOf(taskId);
+      const previousId = newIndex > 0 ? newOrder[newIndex - 1] : null;
+      const prevTasksSnapshot = state.tasks.slice();
+
+      state.tasks = applyLocalReorder(state.tasks, parentId, newOrder);
+      if (state.activeListId) {
+        state.tasksByList[state.activeListId] = state.tasks;
+      }
+      persistSnapshot();
+      renderTasks();
+
+      try {
+        const res = await callGasApi({
+          action: 'move',
+          listId: state.activeListId || '@default',
+          taskId,
+          parent: parentId,
+          previous: previousId
+        });
+        state.tasks = reconcileMovedTaskOrder(state.tasks, parentId, newOrder, res && res.task ? res.task : null);
+        if (state.activeListId) {
+          state.tasksByList[state.activeListId] = state.tasks;
+        }
+        persistSnapshot();
+      } catch (err) {
+        state.tasks = prevTasksSnapshot;
+        if (state.activeListId) {
+          state.tasksByList[state.activeListId] = state.tasks;
+        }
+        persistSnapshot();
+        renderTasks();
+        showToast(t('toastMoveFailed', { error: err.message || 'Error' }), { isError: true });
+      }
+    }
+
+    function onPointerCancel(e) {
+      if (e.pointerId !== pointerId || finished) return;
+      finished = true;
+      cleanup();
+      renderTasks();
+    }
+
+    if (typeof handleBtn.setPointerCapture === 'function') {
+      try { handleBtn.setPointerCapture(pointerId); } catch (_) { /* ignore */ }
+    }
+    window.addEventListener('pointermove', onPointerMove, { passive: false });
+    window.addEventListener('pointerup', onPointerUp);
+    window.addEventListener('pointercancel', onPointerCancel);
+  }
+
   function renderTaskNode(node, todayJst, isSubtask) {
     const li = document.createElement('li');
     li.className = 'task-item';
+    li.dataset.taskId = node.id;
+    li.dataset.parentId = node.parent || '';
 
     const card = document.createElement('div');
     card.className = 'task-card';
@@ -1411,6 +1653,9 @@
 
     card.append(checkBtn, main);
 
+    const actionsEl = document.createElement('div');
+    actionsEl.className = 'task-actions';
+
     if (!isSubtask) {
       const subBtn = document.createElement('button');
       subBtn.type = 'button';
@@ -1423,8 +1668,19 @@
         setSubtaskParent({ id: node.id, title: node.title });
         els.quickTitle.focus();
       });
-      card.appendChild(subBtn);
+      actionsEl.appendChild(subBtn);
     }
+
+    const dragBtn = document.createElement('button');
+    dragBtn.type = 'button';
+    dragBtn.className = 'task-drag-handle';
+    dragBtn.title = t('dragHandleAria');
+    dragBtn.setAttribute('aria-label', t('dragHandleAria'));
+    dragBtn.appendChild(createSvgIcon('grip'));
+    dragBtn.addEventListener('pointerdown', (e) => startTaskDrag(e, li, dragBtn));
+    actionsEl.appendChild(dragBtn);
+
+    card.appendChild(actionsEl);
 
     li.appendChild(card);
 
@@ -1517,8 +1773,10 @@
         const nextActiveId = res.activeListId || targetListId || (nextLists[0] ? nextLists[0].id : '');
         const nextTasks = Array.isArray(res.tasks) ? res.tasks : [];
 
+        const fetchedNow = Date.now();
         if (nextActiveId) {
           state.tasksByList[nextActiveId] = nextTasks;
+          state.fetchedAtByList[nextActiveId] = fetchedNow;
         }
 
         if (reqSeq !== state.refreshSeq) {
@@ -1533,13 +1791,18 @@
         }
         state.tasks = nextTasks;
         state.hasLoadedOnce = true;
-        state.lastRefreshAt = Date.now();
+        state.lastRefreshAt = fetchedNow;
 
         const validIds = new Set(nextLists.map((l) => l.id));
         if (validIds.size > 0) {
           for (const id of Object.keys(state.tasksByList)) {
             if (!validIds.has(id)) {
               delete state.tasksByList[id];
+            }
+          }
+          for (const id of Object.keys(state.fetchedAtByList)) {
+            if (!validIds.has(id)) {
+              delete state.fetchedAtByList[id];
             }
           }
         }
@@ -1628,8 +1891,15 @@
 
       if (res && res.task) {
         recordSessionChange('actionCreate', res.task);
+        state.tasks.push(res.task);
+        if (state.activeListId) {
+          state.tasksByList[state.activeListId] = state.tasks;
+        }
+        persistSnapshot();
+        renderTasks();
+      } else {
+        await refreshTasks({ silent: false, force: true });
       }
-      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastAddFailed', { error: err.message || 'Error' }), { isError: true });
     } finally {
@@ -1746,9 +2016,17 @@
         setSubtaskParent(null);
         if (res && res.task) {
           recordSessionChange('actionCreate', res.task);
+          state.tasks.push(res.task);
+          if (state.activeListId) {
+            state.tasksByList[state.activeListId] = state.tasks;
+          }
+          persistSnapshot();
+          closeEditModal();
+          renderTasks();
+        } else {
+          closeEditModal();
+          await refreshTasks({ silent: false, force: true });
         }
-        closeEditModal();
-        await refreshTasks({ silent: false, force: true });
       } catch (err) {
         showToast(t('toastAddFailed', { error: err.message || 'Error' }), { isError: true });
       }
@@ -1771,9 +2049,17 @@
       });
       if (res && res.task) {
         recordSessionChange('actionUpdate', res.task);
+        state.tasks = state.tasks.map((tItem) => (tItem.id === taskId ? res.task : tItem));
+        if (state.activeListId) {
+          state.tasksByList[state.activeListId] = state.tasks;
+        }
+        persistSnapshot();
+        closeEditModal();
+        renderTasks();
+      } else {
+        closeEditModal();
+        await refreshTasks({ silent: false, force: true });
       }
-      closeEditModal();
-      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastSaveFailed', { error: err.message || 'Error' }), { isError: true });
     }
@@ -1797,14 +2083,13 @@
       if (task) {
         recordSessionChange('actionDelete', task);
       }
-      state.tasks = state.tasks.filter((tItem) => tItem.id !== taskId);
+      state.tasks = state.tasks.filter((tItem) => tItem.id !== taskId && tItem.parent !== taskId);
       if (state.activeListId) {
         state.tasksByList[state.activeListId] = state.tasks;
       }
       persistSnapshot();
       closeEditModal();
       renderTasks();
-      await refreshTasks({ silent: false, force: true });
     } catch (err) {
       showToast(t('toastDeleteFailed', { error: err.message || 'Error' }), { isError: true });
     }
@@ -1888,30 +2173,21 @@
     return ok;
   }
 
-  function handleMuseSyncClick() {
-    const settings = getSettings();
-    const activeList = state.taskLists.find((l) => l.id === state.activeListId);
-    const promptText = generateMuseSyncPrompt({
-      listTitle: activeList ? activeList.title : '',
-      tasks: state.tasks,
-      sessionChanges: state.sessionChanges,
-      lang: state.lang
-    });
-
+  function copyAndOpenMuse(promptText, museUrl, successKey) {
     // Open Muse synchronously in click handler to avoid iOS Safari popup blocking
-    const openedWin = window.open(settings.museUrl, '_blank', 'noopener,noreferrer');
+    const openedWin = window.open(museUrl, '_blank', 'noopener,noreferrer');
 
     const finishToast = (copied) => {
       if (!copied) {
         showToast(t('toastCopyFailed'), {
           isError: true,
-          linkUrl: !openedWin ? settings.museUrl : '',
+          linkUrl: !openedWin ? museUrl : '',
           linkLabel: !openedWin ? t('openMuseLink') : ''
         });
         return;
       }
-      showToast(t('toastCopied'), {
-        linkUrl: !openedWin ? settings.museUrl : '',
+      showToast(t(successKey), {
+        linkUrl: !openedWin ? museUrl : '',
         linkLabel: !openedWin ? t('openMuseLink') : ''
       });
     };
@@ -1923,6 +2199,20 @@
     } else {
       finishToast(copyTextFallback(promptText));
     }
+  }
+
+  function handleMuseSyncClick() {
+    const settings = getSettings();
+    const promptText = generateMuseSyncPrompt({ lang: state.lang });
+    copyAndOpenMuse(promptText, settings.museUrl, 'toastCopied');
+  }
+
+  function handleMuseSetupClick() {
+    const settings = getSettings();
+    const inputMuseUrl = els.settingMuseUrl ? els.settingMuseUrl.value.trim() : '';
+    const targetMuseUrl = inputMuseUrl || settings.museUrl;
+    const promptText = generateMuseSetupPrompt({ lang: state.lang });
+    copyAndOpenMuse(promptText, targetMuseUrl, 'toastMuseSetupCopied');
   }
 
   function registerServiceWorker() {
@@ -1969,6 +2259,7 @@
     });
 
     els.settingsForm.addEventListener('submit', handleSettingsSubmit);
+    els.btnMuseSetup.addEventListener('click', handleMuseSetupClick);
     els.btnCloseSettings.addEventListener('click', closeSettingsModal);
     els.btnCancelSettings.addEventListener('click', closeSettingsModal);
     els.btnToggleToken.addEventListener('click', () => {
@@ -1985,15 +2276,22 @@
       if (e.target === els.settingsModal) closeSettingsModal();
     });
 
-    // Auto-reload when returning to app/tab so Muse completions/deletions disappear immediately
+    // Auto-reload when returning to app/tab (with 15s gap guard)
+    function handleVisibilityReturn() {
+      const lastFetched = state.fetchedAtByList[state.activeListId] || 0;
+      if (shouldSyncOnVisibilityReturn({ lastFetchedAt: lastFetched })) {
+        refreshTasks({ silent: true });
+      }
+    }
+
     document.addEventListener('visibilitychange', () => {
       if (document.visibilityState === 'visible') {
-        refreshTasks({ silent: true });
+        handleVisibilityReturn();
       }
     });
     window.addEventListener('pageshow', (e) => {
       if (e.persisted) {
-        refreshTasks({ silent: true });
+        handleVisibilityReturn();
       }
     });
   }
