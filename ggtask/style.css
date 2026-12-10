@@ -15,6 +15,8 @@
   --overdue-fg: #e07b7b;
   --remind-bg: rgba(169, 156, 232, 0.14);
   --remind-fg: #a99ce8;
+  --repeat-bg: rgba(104, 184, 138, 0.13);
+  --repeat-fg: #7bc4a0;
   --danger: #c95d5d;
   --danger-hover: #b34c4c;
   --ok: #68b88a;
@@ -424,6 +426,11 @@ textarea {
   color: var(--remind-fg);
 }
 
+.badge-repeat {
+  background-color: var(--repeat-bg);
+  color: var(--repeat-fg);
+}
+
 .task-note-preview {
   margin-top: 2px;
   font-size: 0.8rem;
@@ -662,6 +669,45 @@ textarea {
 
 .field-label-remind {
   color: var(--remind-fg);
+}
+
+.field-label-repeat {
+  color: var(--repeat-fg);
+}
+
+.repeat-subpanel {
+  margin-top: 4px;
+}
+
+.weekday-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.weekday-btn {
+  height: 34px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background-color: var(--bg);
+  color: var(--text-muted);
+  font-size: 0.85rem;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.weekday-btn.is-selected {
+  background-color: var(--repeat-bg);
+  border-color: rgba(123, 196, 160, 0.55);
+  color: var(--repeat-fg);
+  font-weight: 600;
+}
+
+.repeat-nth-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr);
+  gap: 8px;
 }
 
 .text-input,

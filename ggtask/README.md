@@ -8,8 +8,10 @@ Google Tasks を単一の正データ（Single Source of Truth）とし、本来
 
 1. **フロントエンド (`ggtask/`):** Vanilla HTML / CSS / JS 製 PWA（`localStorage` に接続設定を保存、シークレット直書きなし）
 2. **バックエンド (`ggtask/gas/Code.gs`):** GAS Web アプリ（シークレットトークン認証＋Google Tasks Advanced Service）
-3. **データベース:** Google Tasks API（`notes` 先頭行 `[Remind: YYYY-MM-DD HH:mm]` に JST 通知日時を格納）
+3. **データベース:** Google Tasks API（`notes` 先頭行 `[Remind: YYYY-MM-DD HH:mm]` に JST 通知日時、続く行に `[Repeat: ...]` 繰り返し設定を格納）
 4. **通知・AI 操作:** Meta Muse（Google Tasks コネクタは読み取り専用で使用。Google Calendar 連携は使用しません）
+
+> **繰り返しタスク機能について:** 毎週（曜日指定）・毎月（日指定／月末）・毎月（第N曜日／最終曜日指定）に対応しています。GGTask 上でタスクを完了すると、JST 基準で次回の日時を計算した新しいタスクが自動作成されます（`[Remind: ...]` がある場合は 1 行目に維持されたまま次回日時へスライドします）。Google Tasks 公式アプリや Muse 側から直接完了した場合は次回タスクは生成されません。
 
 ---
 

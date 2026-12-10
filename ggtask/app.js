@@ -13,6 +13,9 @@
   const DEFAULT_MUSE_URL = 'https://muse.ai/';
   const REMIND_LINE_REGEX = /^\[Remind:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\](?:\r?\n)?/;
   const REMIND_VALUE_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
+  const REPEAT_LINE_REGEX = /^\[Repeat:\s*([^\]]+)\](?:\r?\n)?/;
+  const WEEKDAY_ORDER = ['MO', 'TU', 'WE', 'TH', 'FR', 'SA', 'SU'];
+  const VALID_WEEKDAYS = new Set(WEEKDAY_ORDER);
 
   const I18N = {
     ja: {
@@ -99,7 +102,36 @@
       actionCreate: '追加',
       actionComplete: '完了',
       actionUpdate: '更新',
-      actionDelete: '削除'
+      actionDelete: '削除',
+      repeatLabel: '繰り返し',
+      repeatNone: 'なし',
+      repeatWeekly: '毎週（曜日指定）',
+      repeatMonthlyDay: '毎月（日指定）',
+      repeatMonthlyNth: '毎月（第N曜日指定）',
+      repeatLastDay: '月末',
+      repeatDayFormat: '{day}日',
+      repeatNth1: '第1',
+      repeatNth2: '第2',
+      repeatNth3: '第3',
+      repeatNth4: '第4',
+      repeatNthLast: '最終',
+      weekdayShortMO: '月',
+      weekdayShortTU: '火',
+      weekdayShortWE: '水',
+      weekdayShortTH: '木',
+      weekdayShortFR: '金',
+      weekdayShortSA: '土',
+      weekdayShortSU: '日',
+      weekdayLongMO: '月曜日',
+      weekdayLongTU: '火曜日',
+      weekdayLongWE: '水曜日',
+      weekdayLongTH: '木曜日',
+      weekdayLongFR: '金曜日',
+      weekdayLongSA: '土曜日',
+      weekdayLongSU: '日曜日',
+      repeatTooltip: '繰り返し: {spec}',
+      toastSelectWeekday: '毎週の繰り返しには曜日を1つ以上選択してください',
+      toastNextRepeatCreated: '次回の繰り返しタスクを作成しました: {title}'
     },
     en: {
       syncStatusTooltip: 'Sync status',
@@ -185,7 +217,36 @@
       actionCreate: 'Added',
       actionComplete: 'Completed',
       actionUpdate: 'Updated',
-      actionDelete: 'Deleted'
+      actionDelete: 'Deleted',
+      repeatLabel: 'Repeat',
+      repeatNone: 'None',
+      repeatWeekly: 'Weekly (by weekday)',
+      repeatMonthlyDay: 'Monthly (by day)',
+      repeatMonthlyNth: 'Monthly (by Nth weekday)',
+      repeatLastDay: 'Last day',
+      repeatDayFormat: 'Day {day}',
+      repeatNth1: '1st',
+      repeatNth2: '2nd',
+      repeatNth3: '3rd',
+      repeatNth4: '4th',
+      repeatNthLast: 'Last',
+      weekdayShortMO: 'Mon',
+      weekdayShortTU: 'Tue',
+      weekdayShortWE: 'Wed',
+      weekdayShortTH: 'Thu',
+      weekdayShortFR: 'Fri',
+      weekdayShortSA: 'Sat',
+      weekdayShortSU: 'Sun',
+      weekdayLongMO: 'Monday',
+      weekdayLongTU: 'Tuesday',
+      weekdayLongWE: 'Wednesday',
+      weekdayLongTH: 'Thursday',
+      weekdayLongFR: 'Friday',
+      weekdayLongSA: 'Saturday',
+      weekdayLongSU: 'Sunday',
+      repeatTooltip: 'Repeat: {spec}',
+      toastSelectWeekday: 'Select at least one weekday for weekly repeat',
+      toastNextRepeatCreated: 'Created next recurring task: {title}'
     }
   };
 
@@ -199,40 +260,128 @@
   }
 
   /**
-   * Parse Google Tasks notes into { remindAt, bodyNotes }.
+   * Normalize and validate a repeat specification string.
+   * Supported:
+   * - weekly:MO,WE,FR
+   * - monthly:day=1..31
+   * - monthly:last
+   * - monthly:nth=1..4|-1,MO..SU
    */
-  function parseTaskNotes(rawNotes) {
-    const normalized = typeof rawNotes === 'string' ? rawNotes.replace(/\r\n/g, '\n') : '';
-    const match = normalized.match(REMIND_LINE_REGEX);
-    if (!match) {
-      return { remindAt: null, bodyNotes: normalized };
+  function normalizeRepeatSpec(rawRepeat) {
+    if (rawRepeat === null || rawRepeat === undefined) {
+      return null;
     }
-    return {
-      remindAt: match[1].replace(/\s+/, ' '),
-      bodyNotes: normalized.slice(match[0].length)
-    };
+    const trimmed = String(rawRepeat).trim();
+    if (!trimmed) {
+      return null;
+    }
+
+    if (trimmed.startsWith('weekly:')) {
+      const rawDays = trimmed.slice('weekly:'.length).split(',');
+      const daySet = new Set();
+      for (const raw of rawDays) {
+        const code = raw.trim().toUpperCase();
+        if (!VALID_WEEKDAYS.has(code)) {
+          throw new Error(`Invalid repeat weekday: ${code}`);
+        }
+        daySet.add(code);
+      }
+      const ordered = WEEKDAY_ORDER.filter((d) => daySet.has(d));
+      if (ordered.length === 0) {
+        throw new Error('Weekly repeat requires at least one weekday');
+      }
+      return `weekly:${ordered.join(',')}`;
+    }
+
+    if (trimmed === 'monthly:last') {
+      return 'monthly:last';
+    }
+
+    const dayMatch = trimmed.match(/^monthly:day=(\d{1,2})$/);
+    if (dayMatch) {
+      const dayNum = Number(dayMatch[1]);
+      if (dayNum >= 1 && dayNum <= 31) {
+        return `monthly:day=${dayNum}`;
+      }
+      throw new Error('Monthly day must be between 1 and 31');
+    }
+
+    const nthMatch = trimmed.match(/^monthly:nth=(-1|[1-4]),([A-Za-z]{2})$/);
+    if (nthMatch) {
+      const nth = Number(nthMatch[1]);
+      const dow = nthMatch[2].toUpperCase();
+      if (VALID_WEEKDAYS.has(dow)) {
+        return `monthly:nth=${nth},${dow}`;
+      }
+    }
+
+    throw new Error('Invalid repeat format');
   }
 
   /**
-   * Build structured Google Tasks notes using only [Remind: YYYY-MM-DD HH:mm] on line 1.
+   * Parse Google Tasks notes into { remindAt, repeat, bodyNotes }.
    */
-  function buildTaskNotes(remindAt, bodyNotes) {
+  function parseTaskNotes(rawNotes) {
+    const normalized = typeof rawNotes === 'string' ? rawNotes.replace(/\r\n/g, '\n') : '';
+    let remindAt = null;
+    let repeat = null;
+    let rest = normalized;
+
+    const remindMatch = rest.match(REMIND_LINE_REGEX);
+    if (remindMatch) {
+      remindAt = remindMatch[1].replace(/\s+/, ' ');
+      rest = rest.slice(remindMatch[0].length);
+    }
+
+    const repeatMatch = rest.match(REPEAT_LINE_REGEX);
+    if (repeatMatch) {
+      try {
+        repeat = normalizeRepeatSpec(repeatMatch[1]);
+        rest = rest.slice(repeatMatch[0].length);
+      } catch (_) {
+        repeat = null;
+      }
+    }
+
+    return { remindAt, repeat, bodyNotes: rest };
+  }
+
+  /**
+   * Build structured Google Tasks notes:
+   * - Line 1 MUST be [Remind: YYYY-MM-DD HH:mm] whenever remindAt is set.
+   * - [Repeat: ...] follows on the next line when repeat is set.
+   */
+  function buildTaskNotes(remindAt, bodyNotes, repeat) {
     let body = typeof bodyNotes === 'string' ? bodyNotes.replace(/\r\n/g, '\n') : '';
-    while (REMIND_LINE_REGEX.test(body)) {
-      body = body.replace(REMIND_LINE_REGEX, '');
+    while (REMIND_LINE_REGEX.test(body) || REPEAT_LINE_REGEX.test(body)) {
+      if (REMIND_LINE_REGEX.test(body)) {
+        body = body.replace(REMIND_LINE_REGEX, '');
+      }
+      if (REPEAT_LINE_REGEX.test(body)) {
+        body = body.replace(REPEAT_LINE_REGEX, '');
+      }
     }
 
     const cleanRemind = remindAt === null || remindAt === undefined
       ? ''
       : String(remindAt).trim().replace(/\s+/, ' ');
 
-    if (!cleanRemind) {
-      return body;
-    }
-    if (!REMIND_VALUE_REGEX.test(cleanRemind)) {
+    if (cleanRemind && !REMIND_VALUE_REGEX.test(cleanRemind)) {
       throw new Error('Invalid remindAt format. Expected YYYY-MM-DD HH:mm');
     }
-    return body ? `[Remind: ${cleanRemind}]\n${body}` : `[Remind: ${cleanRemind}]`;
+
+    const cleanRepeat = normalizeRepeatSpec(repeat);
+    const headerLines = [];
+    if (cleanRemind) {
+      headerLines.push(`[Remind: ${cleanRemind}]`);
+    }
+    if (cleanRepeat) {
+      headerLines.push(`[Repeat: ${cleanRepeat}]`);
+    }
+    if (body) {
+      headerLines.push(body);
+    }
+    return headerLines.join('\n');
   }
 
   /**
@@ -324,6 +473,7 @@
       nodeMap.set(task.id, {
         ...task,
         remindAt: task.remindAt !== undefined ? task.remindAt : parsed.remindAt,
+        repeat: task.repeat !== undefined ? task.repeat : parsed.repeat,
         bodyNotes: task.bodyNotes !== undefined ? task.bodyNotes : parsed.bodyNotes,
         children: []
       });
@@ -366,6 +516,46 @@
     const match = remindAt.match(/^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/);
     if (!match) return remindAt;
     return `${Number(match[1])}/${Number(match[2])} ${match[3]}`;
+  }
+
+  /**
+   * Format repeat spec into a compact localized badge label.
+   */
+  function formatRepeatBadgeText(repeatSpec, lang = 'ja') {
+    let spec;
+    try {
+      spec = normalizeRepeatSpec(repeatSpec);
+    } catch (_) {
+      return '';
+    }
+    if (!spec) return '';
+
+    const isEn = lang === 'en';
+    if (spec.startsWith('weekly:')) {
+      const days = spec.slice('weekly:'.length).split(',');
+      const labels = days.map((code) => translate(lang, `weekdayShort${code}`));
+      return isEn ? labels.join(', ') : labels.join('・');
+    }
+
+    if (spec === 'monthly:last') {
+      return isEn ? 'Last day' : '毎月末';
+    }
+
+    const dayMatch = spec.match(/^monthly:day=(\d+)$/);
+    if (dayMatch) {
+      const d = Number(dayMatch[1]);
+      return isEn ? `Day ${d}` : `毎月${d}日`;
+    }
+
+    const nthMatch = spec.match(/^monthly:nth=(-1|[1-4]),([A-Z]{2})$/);
+    if (nthMatch) {
+      const nthKey = nthMatch[1] === '-1' ? 'repeatNthLast' : `repeatNth${nthMatch[1]}`;
+      const nthLabel = translate(lang, nthKey);
+      const dayLabel = translate(lang, `weekdayShort${nthMatch[2]}`);
+      return isEn ? `${nthLabel} ${dayLabel}` : `毎月${nthLabel}${dayLabel}`;
+    }
+
+    return spec;
   }
 
   /**
@@ -531,6 +721,8 @@
       buildTaskTree,
       formatDueBadgeText,
       formatRemindBadgeText,
+      formatRepeatBadgeText,
+      normalizeRepeatSpec,
       generateMuseSyncPrompt,
       buildSnapshot,
       parseSnapshot
@@ -596,6 +788,14 @@
     btnClearEditDue: document.getElementById('btn-clear-edit-due'),
     editRemind: document.getElementById('edit-remind'),
     btnClearEditRemind: document.getElementById('btn-clear-edit-remind'),
+    editRepeatType: document.getElementById('edit-repeat-type'),
+    repeatWeeklyPanel: document.getElementById('repeat-weekly-panel'),
+    repeatMonthlyDayPanel: document.getElementById('repeat-monthly-day-panel'),
+    repeatMonthlyNthPanel: document.getElementById('repeat-monthly-nth-panel'),
+    editRepeatMonthDay: document.getElementById('edit-repeat-month-day'),
+    editRepeatNth: document.getElementById('edit-repeat-nth'),
+    editRepeatNthWeekday: document.getElementById('edit-repeat-nth-weekday'),
+    weekdayButtons: Array.from(document.querySelectorAll('#repeat-weekly-panel .weekday-btn')),
     editNotes: document.getElementById('edit-notes'),
     editSubtaskRow: document.getElementById('edit-subtask-row'),
     btnAddSubtaskFromEdit: document.getElementById('btn-add-subtask-from-edit'),
@@ -781,6 +981,172 @@
     els.btnToggleToken.textContent = t(isHidden ? 'showBtn' : 'hideBtn');
   }
 
+  function renderRepeatSelectOptions() {
+    const prevType = els.editRepeatType.value || 'none';
+    const prevMonthDay = els.editRepeatMonthDay.value || '1';
+    const prevNth = els.editRepeatNth.value || '1';
+    const prevNthWeekday = els.editRepeatNthWeekday.value || 'MO';
+
+    const typeOptions = [
+      ['none', t('repeatNone')],
+      ['weekly', t('repeatWeekly')],
+      ['monthly_day', t('repeatMonthlyDay')],
+      ['monthly_nth', t('repeatMonthlyNth')]
+    ];
+    els.editRepeatType.innerHTML = '';
+    for (const [val, label] of typeOptions) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      els.editRepeatType.appendChild(opt);
+    }
+    els.editRepeatType.value = typeOptions.some(([v]) => v === prevType) ? prevType : 'none';
+
+    for (const btn of els.weekdayButtons) {
+      const code = btn.dataset.day;
+      btn.textContent = t(`weekdayShort${code}`);
+      btn.setAttribute('aria-label', t(`weekdayLong${code}`));
+    }
+
+    els.editRepeatMonthDay.innerHTML = '';
+    for (let d = 1; d <= 31; d++) {
+      const opt = document.createElement('option');
+      opt.value = String(d);
+      opt.textContent = t('repeatDayFormat', { day: d });
+      els.editRepeatMonthDay.appendChild(opt);
+    }
+    const lastOpt = document.createElement('option');
+    lastOpt.value = 'last';
+    lastOpt.textContent = t('repeatLastDay');
+    els.editRepeatMonthDay.appendChild(lastOpt);
+    els.editRepeatMonthDay.value = prevMonthDay === 'last' || (Number(prevMonthDay) >= 1 && Number(prevMonthDay) <= 31)
+      ? prevMonthDay
+      : '1';
+
+    const nthOptions = [
+      ['1', t('repeatNth1')],
+      ['2', t('repeatNth2')],
+      ['3', t('repeatNth3')],
+      ['4', t('repeatNth4')],
+      ['-1', t('repeatNthLast')]
+    ];
+    els.editRepeatNth.innerHTML = '';
+    for (const [val, label] of nthOptions) {
+      const opt = document.createElement('option');
+      opt.value = val;
+      opt.textContent = label;
+      els.editRepeatNth.appendChild(opt);
+    }
+    els.editRepeatNth.value = nthOptions.some(([v]) => v === prevNth) ? prevNth : '1';
+
+    els.editRepeatNthWeekday.innerHTML = '';
+    for (const code of WEEKDAY_ORDER) {
+      const opt = document.createElement('option');
+      opt.value = code;
+      opt.textContent = t(`weekdayLong${code}`);
+      els.editRepeatNthWeekday.appendChild(opt);
+    }
+    els.editRepeatNthWeekday.value = VALID_WEEKDAYS.has(prevNthWeekday) ? prevNthWeekday : 'MO';
+  }
+
+  function syncRepeatSubpanels() {
+    const mode = els.editRepeatType.value;
+    els.repeatWeeklyPanel.hidden = mode !== 'weekly';
+    els.repeatMonthlyDayPanel.hidden = mode !== 'monthly_day';
+    els.repeatMonthlyNthPanel.hidden = mode !== 'monthly_nth';
+  }
+
+  function setRepeatFormFromSpec(repeatSpec) {
+    let spec = null;
+    try {
+      spec = normalizeRepeatSpec(repeatSpec);
+    } catch (_) {
+      spec = null;
+    }
+
+    for (const btn of els.weekdayButtons) {
+      btn.classList.remove('is-selected');
+      btn.setAttribute('aria-pressed', 'false');
+    }
+    els.editRepeatMonthDay.value = '1';
+    els.editRepeatNth.value = '1';
+    els.editRepeatNthWeekday.value = 'MO';
+
+    if (!spec) {
+      els.editRepeatType.value = 'none';
+      syncRepeatSubpanels();
+      return;
+    }
+
+    if (spec.startsWith('weekly:')) {
+      const selected = new Set(spec.slice('weekly:'.length).split(','));
+      els.editRepeatType.value = 'weekly';
+      for (const btn of els.weekdayButtons) {
+        const active = selected.has(btn.dataset.day);
+        btn.classList.toggle('is-selected', active);
+        btn.setAttribute('aria-pressed', active ? 'true' : 'false');
+      }
+      syncRepeatSubpanels();
+      return;
+    }
+
+    if (spec === 'monthly:last') {
+      els.editRepeatType.value = 'monthly_day';
+      els.editRepeatMonthDay.value = 'last';
+      syncRepeatSubpanels();
+      return;
+    }
+
+    const dayMatch = spec.match(/^monthly:day=(\d+)$/);
+    if (dayMatch) {
+      els.editRepeatType.value = 'monthly_day';
+      els.editRepeatMonthDay.value = dayMatch[1];
+      syncRepeatSubpanels();
+      return;
+    }
+
+    const nthMatch = spec.match(/^monthly:nth=(-1|[1-4]),([A-Z]{2})$/);
+    if (nthMatch) {
+      els.editRepeatType.value = 'monthly_nth';
+      els.editRepeatNth.value = nthMatch[1];
+      els.editRepeatNthWeekday.value = nthMatch[2];
+      syncRepeatSubpanels();
+      return;
+    }
+
+    els.editRepeatType.value = 'none';
+    syncRepeatSubpanels();
+  }
+
+  function readRepeatSpecFromForm() {
+    const mode = els.editRepeatType.value;
+    if (mode === 'none') {
+      return { ok: true, repeat: null };
+    }
+    if (mode === 'weekly') {
+      const days = els.weekdayButtons
+        .filter((btn) => btn.classList.contains('is-selected'))
+        .map((btn) => btn.dataset.day);
+      if (days.length === 0) {
+        return { ok: false, errorKey: 'toastSelectWeekday' };
+      }
+      return { ok: true, repeat: normalizeRepeatSpec(`weekly:${days.join(',')}`) };
+    }
+    if (mode === 'monthly_day') {
+      const val = els.editRepeatMonthDay.value;
+      return {
+        ok: true,
+        repeat: val === 'last' ? 'monthly:last' : `monthly:day=${Number(val)}`
+      };
+    }
+    if (mode === 'monthly_nth') {
+      const nth = els.editRepeatNth.value;
+      const dow = els.editRepeatNthWeekday.value;
+      return { ok: true, repeat: `monthly:nth=${nth},${dow}` };
+    }
+    return { ok: true, repeat: null };
+  }
+
   function applyLanguage(lang) {
     state.lang = lang === 'en' ? 'en' : 'ja';
     localStorage.setItem(STORAGE_KEYS.lang, state.lang);
@@ -807,6 +1173,7 @@
 
     renderSettingsHelp();
     updateTokenToggleLabel();
+    renderRepeatSelectOptions();
     els.editModalTitle.textContent = t(state.modalMode === 'create' ? 'createModalTitle' : 'editModalTitle');
     if (state.subtaskParent) {
       els.subtaskIndicatorText.textContent = t('subtaskIndicator', { title: state.subtaskParent.title });
@@ -939,6 +1306,16 @@
       const p2 = document.createElementNS(svgNS, 'path');
       p2.setAttribute('d', 'M13.73 21a2 2 0 0 1-3.46 0');
       svg.append(p1, p2);
+    } else if (type === 'repeat') {
+      const p1 = document.createElementNS(svgNS, 'polyline');
+      p1.setAttribute('points', '17 1 21 5 17 9');
+      const p2 = document.createElementNS(svgNS, 'path');
+      p2.setAttribute('d', 'M3 11V9a4 4 0 0 1 4-4h14');
+      const p3 = document.createElementNS(svgNS, 'polyline');
+      p3.setAttribute('points', '7 23 3 19 7 15');
+      const p4 = document.createElementNS(svgNS, 'path');
+      p4.setAttribute('d', 'M21 13v2a4 4 0 0 1-4 4H3');
+      svg.append(p1, p2, p3, p4);
     } else if (type === 'check') {
       svg.setAttribute('width', '14');
       svg.setAttribute('height', '14');
@@ -974,7 +1351,7 @@
     main.appendChild(titleEl);
 
     const dueStr = extractDueDateStr(node.due);
-    const hasMeta = Boolean(dueStr || node.remindAt);
+    const hasMeta = Boolean(dueStr || node.remindAt || node.repeat);
     if (hasMeta) {
       const metaEl = document.createElement('div');
       metaEl.className = 'task-meta';
@@ -1004,6 +1381,22 @@
         span.textContent = formatRemindBadgeText(node.remindAt);
         remindBadge.appendChild(span);
         metaEl.appendChild(remindBadge);
+      }
+
+      if (node.repeat) {
+        const repeatText = formatRepeatBadgeText(node.repeat, state.lang);
+        if (repeatText) {
+          const repeatBadge = document.createElement('span');
+          repeatBadge.className = 'badge badge-repeat';
+          const repeatLabel = t('repeatTooltip', { spec: repeatText });
+          repeatBadge.title = repeatLabel;
+          repeatBadge.setAttribute('aria-label', repeatLabel);
+          repeatBadge.appendChild(createSvgIcon('repeat'));
+          const span = document.createElement('span');
+          span.textContent = repeatText;
+          repeatBadge.appendChild(span);
+          metaEl.appendChild(repeatBadge);
+        }
       }
 
       main.appendChild(metaEl);
@@ -1247,13 +1640,18 @@
   async function handleCompleteTask(task, cardEl) {
     cardEl.classList.add('is-completing');
     try {
-      await callGasApi({
+      const res = await callGasApi({
         action: 'complete',
         listId: state.activeListId || '@default',
         taskId: task.id
       });
       recordSessionChange('actionComplete', task);
       state.tasks = state.tasks.filter((tItem) => tItem.id !== task.id);
+      if (res && res.nextTask) {
+        state.tasks.push(res.nextTask);
+        recordSessionChange('actionCreate', res.nextTask);
+        showToast(t('toastNextRepeatCreated', { title: res.nextTask.title }));
+      }
       if (state.activeListId) {
         state.tasksByList[state.activeListId] = state.tasks;
       }
@@ -1277,6 +1675,7 @@
     els.editTitle.value = els.quickTitle.value.trim();
     els.editDue.value = '';
     els.editRemind.value = '';
+    setRepeatFormFromSpec(null);
     els.editNotes.value = '';
     els.editSubtaskRow.hidden = true;
     els.btnDeleteTask.hidden = true;
@@ -1299,6 +1698,7 @@
     els.editTitle.value = task.title || '';
     els.editDue.value = extractDueDateStr(task.due);
     els.editRemind.value = toDatetimeLocalValue(task.remindAt);
+    setRepeatFormFromSpec(task.repeat || null);
     els.editNotes.value = task.bodyNotes || '';
     els.editSubtaskRow.hidden = Boolean(task.parent);
     els.btnDeleteTask.hidden = false;
@@ -1321,6 +1721,12 @@
 
     const due = els.editDue.value || null;
     const remindAt = fromDatetimeLocalValue(els.editRemind.value);
+    const repeatRead = readRepeatSpecFromForm();
+    if (!repeatRead.ok) {
+      showToast(t(repeatRead.errorKey), { isError: true });
+      return;
+    }
+    const repeat = repeatRead.repeat;
     const notes = els.editNotes.value;
 
     if (state.modalMode === 'create') {
@@ -1332,6 +1738,7 @@
           title,
           due,
           remindAt,
+          repeat,
           notes,
           parent
         });
@@ -1359,6 +1766,7 @@
         title,
         due,
         remindAt,
+        repeat,
         notes
       });
       if (res && res.task) {
@@ -1543,6 +1951,14 @@
     els.btnCancelEdit.addEventListener('click', closeEditModal);
     els.btnClearEditDue.addEventListener('click', () => { els.editDue.value = ''; });
     els.btnClearEditRemind.addEventListener('click', () => { els.editRemind.value = ''; });
+    els.editRepeatType.addEventListener('change', syncRepeatSubpanels);
+    for (const btn of els.weekdayButtons) {
+      btn.addEventListener('click', () => {
+        const nextSelected = !btn.classList.contains('is-selected');
+        btn.classList.toggle('is-selected', nextSelected);
+        btn.setAttribute('aria-pressed', nextSelected ? 'true' : 'false');
+      });
+    }
     els.btnAddSubtaskFromEdit.addEventListener('click', () => {
       const task = state.tasks.find((tItem) => tItem.id === state.editingTaskId);
       closeEditModal();

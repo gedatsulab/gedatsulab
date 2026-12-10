@@ -147,6 +147,37 @@
         </div>
 
         <div class="field-group">
+          <label for="edit-repeat-type" class="field-label field-label-repeat" data-i18n="repeatLabel">繰り返し</label>
+          <select id="edit-repeat-type" class="text-input">
+            <option value="none">なし</option>
+            <option value="weekly">毎週（曜日指定）</option>
+            <option value="monthly_day">毎月（日指定）</option>
+            <option value="monthly_nth">毎月（第N曜日指定）</option>
+          </select>
+
+          <div id="repeat-weekly-panel" class="repeat-subpanel" hidden>
+            <div class="weekday-grid" role="group" data-i18n-aria-label="repeatWeekly" aria-label="曜日選択">
+              <button type="button" class="weekday-btn" data-day="MO" aria-pressed="false">月</button>
+              <button type="button" class="weekday-btn" data-day="TU" aria-pressed="false">火</button>
+              <button type="button" class="weekday-btn" data-day="WE" aria-pressed="false">水</button>
+              <button type="button" class="weekday-btn" data-day="TH" aria-pressed="false">木</button>
+              <button type="button" class="weekday-btn" data-day="FR" aria-pressed="false">金</button>
+              <button type="button" class="weekday-btn" data-day="SA" aria-pressed="false">土</button>
+              <button type="button" class="weekday-btn" data-day="SU" aria-pressed="false">日</button>
+            </div>
+          </div>
+
+          <div id="repeat-monthly-day-panel" class="repeat-subpanel" hidden>
+            <select id="edit-repeat-month-day" class="text-input" data-i18n-aria-label="repeatMonthlyDay" aria-label="日付選択"></select>
+          </div>
+
+          <div id="repeat-monthly-nth-panel" class="repeat-subpanel repeat-nth-row" hidden>
+            <select id="edit-repeat-nth" class="text-input" data-i18n-aria-label="repeatMonthlyNth" aria-label="第N週"></select>
+            <select id="edit-repeat-nth-weekday" class="text-input" data-i18n-aria-label="repeatWeekly" aria-label="曜日"></select>
+          </div>
+        </div>
+
+        <div class="field-group">
           <label for="edit-notes" class="field-label" data-i18n="notesLabel">メモ（自由記述）</label>
           <textarea
             id="edit-notes"
