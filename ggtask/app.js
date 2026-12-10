@@ -39,6 +39,7 @@
       cancelSubtaskAria: 'サブタスク追加を解除',
       quickTitlePlaceholder: 'タスクを追加...',
       taskTitleLabel: 'タスク名',
+      detailBtn: '詳細',
       addBtn: '追加',
       dueShort: '期限',
       remindShort: '通知',
@@ -50,6 +51,7 @@
       dueTooltip: '本来の期限: {date}',
       remindTooltip: '通知日時 (JST): {datetime}',
       addSubtask: 'サブタスクを追加',
+      createModalTitle: 'タスク新規作成',
       editModalTitle: 'タスク編集',
       closeAria: '閉じる',
       dueFullLabel: '本来の期限 (Due)',
@@ -123,6 +125,7 @@
       cancelSubtaskAria: 'Cancel subtask mode',
       quickTitlePlaceholder: 'Add a task...',
       taskTitleLabel: 'Task title',
+      detailBtn: 'Detail',
       addBtn: 'Add',
       dueShort: 'Due',
       remindShort: 'Remind',
@@ -134,6 +137,7 @@
       dueTooltip: 'Due date: {date}',
       remindTooltip: 'Remind (JST): {datetime}',
       addSubtask: 'Add subtask',
+      createModalTitle: 'New Task',
       editModalTitle: 'Edit Task',
       closeAria: 'Close',
       dueFullLabel: 'Due Date',
@@ -548,6 +552,7 @@
     tasks: [],
     tasksByList: {},
     hasLoadedOnce: false,
+    modalMode: 'edit',
     editingTaskId: null,
     subtaskParent: null, // { id, title }
     sessionChanges: [],
@@ -581,12 +586,10 @@
     subtaskIndicatorText: document.getElementById('subtask-indicator-text'),
     btnCancelSubtask: document.getElementById('btn-cancel-subtask'),
     quickTitle: document.getElementById('quick-title'),
+    btnQuickDetail: document.getElementById('btn-quick-detail'),
     btnQuickAdd: document.getElementById('btn-quick-add'),
-    quickDue: document.getElementById('quick-due'),
-    btnClearQuickDue: document.getElementById('btn-clear-quick-due'),
-    quickRemind: document.getElementById('quick-remind'),
-    btnClearQuickRemind: document.getElementById('btn-clear-quick-remind'),
     editModal: document.getElementById('edit-modal'),
+    editModalTitle: document.getElementById('edit-modal-title'),
     editForm: document.getElementById('edit-form'),
     editTitle: document.getElementById('edit-title'),
     editDue: document.getElementById('edit-due'),
@@ -804,6 +807,7 @@
 
     renderSettingsHelp();
     updateTokenToggleLabel();
+    els.editModalTitle.textContent = t(state.modalMode === 'create' ? 'createModalTitle' : 'editModalTitle');
     if (state.subtaskParent) {
       els.subtaskIndicatorText.textContent = t('subtaskIndicator', { title: state.subtaskParent.title });
     }
@@ -979,10 +983,12 @@
         const dueBadge = document.createElement('span');
         const isOverdueOrToday = dueStr <= todayJst;
         dueBadge.className = 'badge badge-due' + (isOverdueOrToday ? ' is-overdue' : '');
-        dueBadge.title = t('dueTooltip', { date: dueStr });
+        const dueLabel = t('dueTooltip', { date: dueStr });
+        dueBadge.title = dueLabel;
+        dueBadge.setAttribute('aria-label', dueLabel);
         dueBadge.appendChild(createSvgIcon('calendar'));
         const span = document.createElement('span');
-        span.textContent = `${t('dueShort')} ${formatDueBadgeText(dueStr)}`;
+        span.textContent = formatDueBadgeText(dueStr);
         dueBadge.appendChild(span);
         metaEl.appendChild(dueBadge);
       }
@@ -990,10 +996,12 @@
       if (node.remindAt) {
         const remindBadge = document.createElement('span');
         remindBadge.className = 'badge badge-remind';
-        remindBadge.title = t('remindTooltip', { datetime: node.remindAt });
+        const remindLabel = t('remindTooltip', { datetime: node.remindAt });
+        remindBadge.title = remindLabel;
+        remindBadge.setAttribute('aria-label', remindLabel);
         remindBadge.appendChild(createSvgIcon('bell'));
         const span = document.createElement('span');
-        span.textContent = `${t('remindShort')} ${formatRemindBadgeText(node.remindAt)}`;
+        span.textContent = formatRemindBadgeText(node.remindAt);
         remindBadge.appendChild(span);
         metaEl.appendChild(remindBadge);
       }
@@ -1074,11 +1082,6 @@
     } else {
       els.subtaskIndicator.hidden = true;
     }
-  }
-
-  function syncQuickPickerClearButtons() {
-    els.btnClearQuickDue.hidden = !els.quickDue.value;
-    els.btnClearQuickRemind.hidden = !els.quickRemind.value;
   }
 
   async function refreshTasks({ silent = false, force = false } = {}) {
@@ -1213,8 +1216,6 @@
     const title = els.quickTitle.value.trim();
     if (!title) return;
 
-    const due = els.quickDue.value || null;
-    const remindAt = fromDatetimeLocalValue(els.quickRemind.value);
     const parent = state.subtaskParent ? state.subtaskParent.id : null;
 
     els.btnQuickAdd.disabled = true;
@@ -1223,16 +1224,13 @@
         action: 'create',
         listId: state.activeListId || '@default',
         title,
-        due,
-        remindAt,
+        due: null,
+        remindAt: null,
         notes: '',
         parent
       });
 
       els.quickTitle.value = '';
-      els.quickDue.value = '';
-      els.quickRemind.value = '';
-      syncQuickPickerClearButtons();
       setSubtaskParent(null);
 
       if (res && res.task) {
@@ -1267,29 +1265,54 @@
     }
   }
 
+  function openCreateDetailModal() {
+    if (!hasRequiredSettings()) {
+      openSettingsModal();
+      return;
+    }
+
+    state.modalMode = 'create';
+    state.editingTaskId = null;
+    els.editModalTitle.textContent = t('createModalTitle');
+    els.editTitle.value = els.quickTitle.value.trim();
+    els.editDue.value = '';
+    els.editRemind.value = '';
+    els.editNotes.value = '';
+    els.editSubtaskRow.hidden = true;
+    els.btnDeleteTask.hidden = true;
+    els.editModal.hidden = false;
+
+    if (els.editTitle.value) {
+      els.editDue.focus();
+    } else {
+      els.editTitle.focus();
+    }
+  }
+
   function openEditModal(taskId) {
     const task = state.tasks.find((tItem) => tItem.id === taskId);
     if (!task) return;
 
+    state.modalMode = 'edit';
     state.editingTaskId = task.id;
+    els.editModalTitle.textContent = t('editModalTitle');
     els.editTitle.value = task.title || '';
     els.editDue.value = extractDueDateStr(task.due);
     els.editRemind.value = toDatetimeLocalValue(task.remindAt);
     els.editNotes.value = task.bodyNotes || '';
     els.editSubtaskRow.hidden = Boolean(task.parent);
+    els.btnDeleteTask.hidden = false;
     els.editModal.hidden = false;
   }
 
   function closeEditModal() {
     els.editModal.hidden = true;
     state.editingTaskId = null;
+    state.modalMode = 'edit';
   }
 
   async function handleEditSubmit(e) {
     e.preventDefault();
-    if (!state.editingTaskId) return;
-
-    const taskId = state.editingTaskId;
     const title = els.editTitle.value.trim();
     if (!title) {
       showToast(t('toastTitleRequired'), { isError: true });
@@ -1299,6 +1322,34 @@
     const due = els.editDue.value || null;
     const remindAt = fromDatetimeLocalValue(els.editRemind.value);
     const notes = els.editNotes.value;
+
+    if (state.modalMode === 'create') {
+      const parent = state.subtaskParent ? state.subtaskParent.id : null;
+      try {
+        const res = await callGasApi({
+          action: 'create',
+          listId: state.activeListId || '@default',
+          title,
+          due,
+          remindAt,
+          notes,
+          parent
+        });
+        els.quickTitle.value = '';
+        setSubtaskParent(null);
+        if (res && res.task) {
+          recordSessionChange('actionCreate', res.task);
+        }
+        closeEditModal();
+        await refreshTasks({ silent: false, force: true });
+      } catch (err) {
+        showToast(t('toastAddFailed', { error: err.message || 'Error' }), { isError: true });
+      }
+      return;
+    }
+
+    if (!state.editingTaskId) return;
+    const taskId = state.editingTaskId;
 
     try {
       const res = await callGasApi({
@@ -1483,21 +1534,8 @@
     els.btnSettings.addEventListener('click', openSettingsModal);
 
     els.quickAddForm.addEventListener('submit', handleQuickAddSubmit);
+    els.btnQuickDetail.addEventListener('click', openCreateDetailModal);
     els.btnCancelSubtask.addEventListener('click', () => setSubtaskParent(null));
-
-    els.quickDue.addEventListener('input', syncQuickPickerClearButtons);
-    els.quickDue.addEventListener('change', syncQuickPickerClearButtons);
-    els.quickRemind.addEventListener('input', syncQuickPickerClearButtons);
-    els.quickRemind.addEventListener('change', syncQuickPickerClearButtons);
-
-    els.btnClearQuickDue.addEventListener('click', () => {
-      els.quickDue.value = '';
-      syncQuickPickerClearButtons();
-    });
-    els.btnClearQuickRemind.addEventListener('click', () => {
-      els.quickRemind.value = '';
-      syncQuickPickerClearButtons();
-    });
 
     els.editForm.addEventListener('submit', handleEditSubmit);
     els.btnDeleteTask.addEventListener('click', handleDeleteTask);
@@ -1548,7 +1586,6 @@
     registerServiceWorker();
     bindEvents();
     applyLanguage(state.lang);
-    syncQuickPickerClearButtons();
 
     if (!hasRequiredSettings()) {
       setSyncStatus('idle', 'statusNotSet');

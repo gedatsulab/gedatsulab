@@ -16,13 +16,6 @@
 <body>
   <div class="app-shell">
     <div class="top-sticky">
-      <div class="lang-bar">
-        <div class="lang-switch" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-ja" class="lang-btn is-active" data-lang="ja" aria-pressed="true">JA</button>
-          <button type="button" id="btn-lang-en" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
-        </div>
-      </div>
-
       <header class="app-header">
         <div class="header-left">
           <span class="app-title">GGTask</span>
@@ -73,6 +66,10 @@
               <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
             </svg>
           </button>
+          <div class="lang-switch" role="group" aria-label="Language">
+            <button type="button" id="btn-lang-ja" class="lang-btn is-active" data-lang="ja" aria-pressed="true">JA</button>
+            <button type="button" id="btn-lang-en" class="lang-btn" data-lang="en" aria-pressed="false">EN</button>
+          </div>
         </div>
       </header>
 
@@ -110,45 +107,8 @@
             aria-label="タスク名"
             required
           >
+          <button type="button" id="btn-quick-detail" class="quick-detail-btn" data-i18n="detailBtn">詳細</button>
           <button type="submit" id="btn-quick-add" class="quick-add-submit" data-i18n="addBtn">追加</button>
-        </div>
-        <div class="quick-row-pickers">
-          <div class="picker-pill picker-due">
-            <label for="quick-due" class="picker-label" data-i18n="dueShort">期限</label>
-            <input
-              id="quick-due"
-              type="date"
-              class="picker-input"
-              data-i18n-aria-label="dueDateAria"
-              aria-label="期限（日付）"
-            >
-            <button
-              type="button"
-              id="btn-clear-quick-due"
-              class="picker-clear"
-              data-i18n-aria-label="clearDueAria"
-              aria-label="期限をクリア"
-              hidden
-            >×</button>
-          </div>
-          <div class="picker-pill picker-remind">
-            <label for="quick-remind" class="picker-label" data-i18n="remindShort">通知</label>
-            <input
-              id="quick-remind"
-              type="datetime-local"
-              class="picker-input"
-              data-i18n-aria-label="remindDatetimeAria"
-              aria-label="通知日時（JST）"
-            >
-            <button
-              type="button"
-              id="btn-clear-quick-remind"
-              class="picker-clear"
-              data-i18n-aria-label="clearRemindAria"
-              aria-label="通知日時をクリア"
-              hidden
-            >×</button>
-          </div>
         </div>
       </form>
       <footer class="app-footer">Copyright 2026 Gedatsu Lab</footer>
@@ -159,7 +119,7 @@
   <div id="edit-modal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="edit-modal-title" hidden>
     <div class="modal-card">
       <div class="modal-header">
-        <h2 id="edit-modal-title" class="modal-title" data-i18n="editModalTitle">タスク編集</h2>
+        <h2 id="edit-modal-title" class="modal-title">タスク編集</h2>
         <button type="button" id="btn-close-edit" class="icon-btn" data-i18n-aria-label="closeAria" aria-label="閉じる">×</button>
       </div>
       <form id="edit-form" class="modal-body">
