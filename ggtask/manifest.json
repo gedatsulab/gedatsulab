@@ -2,27 +2,28 @@
   "name": "GGTask",
   "short_name": "GGTask",
   "description": "Custom Google Tasks PWA with independent Due and Remind scheduling for Meta Muse",
-  "start_url": "./index.html",
-  "scope": "./",
+  "id": "/ggtask/",
+  "start_url": "/ggtask/",
+  "scope": "/ggtask/",
   "display": "standalone",
   "background_color": "#0d1014",
   "theme_color": "#0d1014",
   "orientation": "any",
   "icons": [
     {
-      "src": "./icons/icon-192.png",
+      "src": "/ggtask/icons/icon-192.png",
       "sizes": "192x192",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "./icons/icon-512.png",
+      "src": "/ggtask/icons/icon-512.png",
       "sizes": "512x512",
       "type": "image/png",
-      "purpose": "any maskable"
+      "purpose": "any"
     },
     {
-      "src": "./icons/icon.svg",
+      "src": "/ggtask/icons/icon.svg",
       "sizes": "any",
       "type": "image/svg+xml",
       "purpose": "any"

@@ -1,4 +1,5 @@
-const CACHE_NAME = 'ggtask-static-v8';
+const CACHE_PREFIX = 'ggtask-static-';
+const CACHE_NAME = 'ggtask-static-v9';
 const STATIC_ASSETS = [
   './',
   './index.html',
@@ -23,7 +24,7 @@ self.addEventListener('activate', (event) => {
     caches.keys().then((keys) =>
       Promise.all(
         keys
-          .filter((key) => key !== CACHE_NAME)
+          .filter((key) => key.startsWith(CACHE_PREFIX) && key !== CACHE_NAME)
           .map((key) => caches.delete(key))
       )
     )
@@ -51,6 +52,10 @@ function isNetworkOnlyRequest(request) {
   if (url.origin !== self.location.origin) {
     return true;
   }
+  const scopePath = new URL(self.registration.scope).pathname;
+  if (!url.pathname.startsWith(scopePath)) {
+    return true;
+  }
   return false;
 }
 
@@ -69,6 +74,6 @@ self.addEventListener('fetch', (event) => {
         }
         return networkResponse;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.open(CACHE_NAME).then((cache) => cache.match(event.request)))
   );
 });

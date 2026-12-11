@@ -2217,7 +2217,7 @@
 
   function registerServiceWorker() {
     if ('serviceWorker' in navigator) {
-      navigator.serviceWorker.register('./sw.js', { scope: './' }).catch(() => {
+      navigator.serviceWorker.register('./sw.js', { scope: '/ggtask/' }).catch(() => {
         // Ignore registration errors in unsupported/private contexts
       });
     }
