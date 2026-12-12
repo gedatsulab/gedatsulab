@@ -13,6 +13,10 @@
   const DEFAULT_MUSE_URL = 'https://muse.ai/';
   const TAB_SYNC_TTL_MS = 60 * 1000;
   const VISIBILITY_SYNC_MIN_GAP_MS = 15 * 1000;
+  const SWIPE_MIN_DISTANCE_PX = 60;
+  const SWIPE_DIRECTION_RATIO = 1.5;
+  const SWIPE_MAX_DURATION_MS = 700;
+  const SWIPE_EDGE_GUARD_PX = 24;
   const REMIND_LINE_REGEX = /^\[Remind:\s*(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2})\](?:\r?\n)?/;
   const REMIND_VALUE_REGEX = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/;
   const REPEAT_LINE_REGEX = /^\[Repeat:\s*([^\]]+)\](?:\r?\n)?/;
@@ -780,12 +784,61 @@
     }
   }
 
+  /**
+   * Evaluate a touch gesture to decide if it is an intentional horizontal list swipe.
+   * Returns 'next' (swipe left -> next list), 'prev' (swipe right -> previous list), or null.
+   */
+  function evaluateHorizontalSwipe({ startX, startY, endX, endY, durationMs, viewportWidth }) {
+    if (typeof durationMs === 'number' && durationMs > SWIPE_MAX_DURATION_MS) {
+      return null;
+    }
+    if (
+      typeof viewportWidth === 'number' &&
+      (startX < SWIPE_EDGE_GUARD_PX || startX > viewportWidth - SWIPE_EDGE_GUARD_PX)
+    ) {
+      return null;
+    }
+    const dx = endX - startX;
+    const dy = endY - startY;
+    if (Math.abs(dx) < SWIPE_MIN_DISTANCE_PX) {
+      return null;
+    }
+    if (Math.abs(dx) <= Math.abs(dy) * SWIPE_DIRECTION_RATIO) {
+      return null;
+    }
+    return dx < 0 ? 'next' : 'prev';
+  }
+
+  /**
+   * Return the adjacent task list ID in the given direction ('next' | 'prev'), or null at bounds.
+   */
+  function getAdjacentListId(taskLists, activeListId, direction) {
+    if (!Array.isArray(taskLists) || taskLists.length <= 1) {
+      return null;
+    }
+    const idx = taskLists.findIndex((l) => l.id === activeListId);
+    if (idx < 0) {
+      return null;
+    }
+    if (direction === 'next') {
+      return idx + 1 < taskLists.length ? taskLists[idx + 1].id : null;
+    }
+    if (direction === 'prev') {
+      return idx - 1 >= 0 ? taskLists[idx - 1].id : null;
+    }
+    return null;
+  }
+
   // Export pure helpers when running under Node.js for unit tests
   if (typeof module !== 'undefined' && module.exports) {
     module.exports = {
       DEFAULT_MUSE_URL,
       TAB_SYNC_TTL_MS,
       VISIBILITY_SYNC_MIN_GAP_MS,
+      SWIPE_MIN_DISTANCE_PX,
+      SWIPE_DIRECTION_RATIO,
+      SWIPE_MAX_DURATION_MS,
+      SWIPE_EDGE_GUARD_PX,
       I18N,
       translate,
       parseTaskNotes,
@@ -802,6 +855,8 @@
       normalizeRepeatSpec,
       shouldSyncOnTabSwitch,
       shouldSyncOnVisibilityReturn,
+      evaluateHorizontalSwipe,
+      getAdjacentListId,
       applyLocalReorder,
       reconcileMovedTaskOrder,
       generateMuseSetupPrompt,
@@ -852,6 +907,7 @@
     btnMuseSync: document.getElementById('btn-muse-sync'),
     btnSettings: document.getElementById('btn-settings'),
     listTabs: document.getElementById('list-tabs'),
+    taskContainer: document.getElementById('task-container'),
     bannerArea: document.getElementById('banner-area'),
     taskList: document.getElementById('task-list'),
     emptyState: document.getElementById('empty-state'),
@@ -1322,6 +1378,50 @@
     }
   }
 
+  function triggerSlideAnimation(el, cls) {
+    if (!el || el.hidden) return;
+    el.classList.remove('slide-in-next', 'slide-in-prev');
+    void el.offsetWidth;
+    el.classList.add(cls);
+    const onEnd = () => {
+      el.classList.remove(cls);
+      el.removeEventListener('animationend', onEnd);
+    };
+    el.addEventListener('animationend', onEnd);
+  }
+
+  function selectTaskList(listId, { animateDirection = null } = {}) {
+    if (!listId || listId === state.activeListId) return;
+    state.activeListId = listId;
+    localStorage.setItem(STORAGE_KEYS.activeListId, listId);
+    const cached = state.tasksByList[listId];
+    const hasCached = Array.isArray(cached);
+    if (hasCached) {
+      state.tasks = cached;
+      state.hasLoadedOnce = true;
+    } else {
+      state.tasks = [];
+      state.hasLoadedOnce = false;
+    }
+    setSubtaskParent(null);
+    renderTabs({ scrollActiveIntoView: true });
+    renderTasks();
+
+    if (animateDirection === 'next' || animateDirection === 'prev') {
+      const cls = animateDirection === 'next' ? 'slide-in-next' : 'slide-in-prev';
+      triggerSlideAnimation(els.taskList, cls);
+      triggerSlideAnimation(els.emptyState, cls);
+    }
+
+    const lastFetched = state.fetchedAtByList[listId] || 0;
+    if (shouldSyncOnTabSwitch({ hasCachedTasks: hasCached, lastFetchedAt: lastFetched })) {
+      refreshTasks({ silent: hasCached, force: true });
+    } else {
+      const hhmm = getNowJstString(new Date(lastFetched)).slice(11);
+      setSyncStatus('ok', 'statusSynced', { time: hhmm });
+    }
+  }
+
   function renderTabs({ scrollActiveIntoView = false } = {}) {
     els.listTabs.innerHTML = '';
     let activeBtn = null;
@@ -1333,31 +1433,7 @@
       btn.className = 'list-tab' + (isActive ? ' is-active' : '');
       btn.setAttribute('aria-selected', isActive ? 'true' : 'false');
       btn.textContent = list.title || t('untitledList');
-      btn.addEventListener('click', () => {
-        if (list.id === state.activeListId) return;
-        state.activeListId = list.id;
-        localStorage.setItem(STORAGE_KEYS.activeListId, list.id);
-        const cached = state.tasksByList[list.id];
-        const hasCached = Array.isArray(cached);
-        if (hasCached) {
-          state.tasks = cached;
-          state.hasLoadedOnce = true;
-        } else {
-          state.tasks = [];
-          state.hasLoadedOnce = false;
-        }
-        setSubtaskParent(null);
-        renderTabs({ scrollActiveIntoView: true });
-        renderTasks();
-
-        const lastFetched = state.fetchedAtByList[list.id] || 0;
-        if (shouldSyncOnTabSwitch({ hasCachedTasks: hasCached, lastFetchedAt: lastFetched })) {
-          refreshTasks({ silent: hasCached, force: true });
-        } else {
-          const hhmm = getNowJstString(new Date(lastFetched)).slice(11);
-          setSyncStatus('ok', 'statusSynced', { time: hhmm });
-        }
-      });
+      btn.addEventListener('click', () => selectTaskList(list.id));
       els.listTabs.appendChild(btn);
       if (isActive) {
         activeBtn = btn;
@@ -2275,6 +2351,61 @@
     els.settingsModal.addEventListener('click', (e) => {
       if (e.target === els.settingsModal) closeSettingsModal();
     });
+
+    // Horizontal swipe on task list area switches between lists
+    if (els.taskContainer) {
+      let swipeTrack = null;
+
+      els.taskContainer.addEventListener('touchstart', (e) => {
+        if (!e.touches || e.touches.length !== 1) return;
+        if (document.body.classList.contains('is-reordering')) return;
+        if (!els.editModal.hidden || !els.settingsModal.hidden) return;
+        if (state.taskLists.length <= 1) return;
+        if (e.target && e.target.closest && e.target.closest('.task-drag-handle, input, textarea, select')) {
+          return;
+        }
+        const touch = e.touches[0];
+        swipeTrack = {
+          startX: touch.clientX,
+          startY: touch.clientY,
+          startTime: Date.now(),
+          cancelled: false
+        };
+      }, { passive: true });
+
+      els.taskContainer.addEventListener('touchmove', (e) => {
+        if (!swipeTrack) return;
+        if (!e.touches || e.touches.length !== 1 || document.body.classList.contains('is-reordering')) {
+          swipeTrack.cancelled = true;
+        }
+      }, { passive: true });
+
+      els.taskContainer.addEventListener('touchend', (e) => {
+        const track = swipeTrack;
+        swipeTrack = null;
+        if (!track || track.cancelled || !e.changedTouches || e.changedTouches.length === 0) {
+          return;
+        }
+        const touch = e.changedTouches[0];
+        const dir = evaluateHorizontalSwipe({
+          startX: track.startX,
+          startY: track.startY,
+          endX: touch.clientX,
+          endY: touch.clientY,
+          durationMs: Date.now() - track.startTime,
+          viewportWidth: window.innerWidth
+        });
+        if (!dir) return;
+        const nextId = getAdjacentListId(state.taskLists, state.activeListId, dir);
+        if (nextId) {
+          selectTaskList(nextId, { animateDirection: dir });
+        }
+      }, { passive: true });
+
+      els.taskContainer.addEventListener('touchcancel', () => {
+        swipeTrack = null;
+      }, { passive: true });
+    }
 
     // Auto-reload when returning to app/tab (with 15s gap guard)
     function handleVisibilityReturn() {

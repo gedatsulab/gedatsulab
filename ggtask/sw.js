@@ -1,5 +1,5 @@
 const CACHE_PREFIX = 'ggtask-static-';
-const CACHE_NAME = 'ggtask-static-v9';
+const CACHE_NAME = 'ggtask-static-v10';
 const STATIC_ASSETS = [
   './',
   './index.html',

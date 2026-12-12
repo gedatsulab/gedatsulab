@@ -276,6 +276,7 @@ textarea {
 .task-container {
   flex: 1;
   padding: 8px 10px calc(106px + env(safe-area-inset-bottom));
+  touch-action: pan-y;
 }
 
 .banner-area {
@@ -935,6 +936,36 @@ body.is-reordering {
   text-decoration: underline;
   font-size: 0.84rem;
   white-space: nowrap;
+}
+
+@keyframes slideInFromRight {
+  from {
+    opacity: 0.45;
+    transform: translateX(18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes slideInFromLeft {
+  from {
+    opacity: 0.45;
+    transform: translateX(-18px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+.slide-in-next {
+  animation: slideInFromRight 180ms ease-out;
+}
+
+.slide-in-prev {
+  animation: slideInFromLeft 180ms ease-out;
 }
 
 @media (max-width: 520px) {
